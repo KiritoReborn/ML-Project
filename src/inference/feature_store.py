@@ -35,8 +35,9 @@ def main() -> None:
 
     h = base.assign(mi=base["time_index_months"], logp=np.log(base["sale_price"]),
                     ppsf=base["sale_price"] / base["char_bldg_sf"])
-    nb = _window_stats(h, "nbhd", "nbhd")
-    tw = _window_stats(h, "township_code", "town")
+    last = int(h["mi"].max())
+    nb = _window_stats(h, "nbhd", "nbhd", last)
+    tw = _window_stats(h, "township_code", "town", last)
     nb.to_parquet(STORE / "nbhd_market.parquet", index=False)
     tw.to_parquet(STORE / "town_market.parquet", index=False)
 

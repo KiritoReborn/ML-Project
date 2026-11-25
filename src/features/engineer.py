@@ -1,7 +1,8 @@
 """Feature engineering on data/interim/joined.parquet.
 
 Market statistics for a sale in month m use sales from months [m-13, m-2] only, and never sales
-after `history_end`. model_table_val uses history_end = end of 2022 (for validation on 2023);
+after `history_end`. Sales more than two months past `history_end` get the last complete window
+before it (the latest statistics that would have been known). model_table_val uses history_end = end of 2022 (for validation on 2023);
 model_table_test uses end of 2023 (final models refit on 2015-2023, tested on 2024-25).
 """
 from __future__ import annotations
@@ -83,10 +84,10 @@ def temporal_features(df: pd.DataFrame) -> None:
     df["time_index_months"] = (df["sale_year"] - 2014) * 12 + df["sale_month"] - 1
 
 
-def _window_stats(hist: pd.DataFrame, key: str, prefix: str) -> pd.DataFrame:
-    """Monthly rolling statistics per area using months [m-13, m-2]."""
+def _window_stats(hist: pd.DataFrame, key: str, prefix: str, last_mi: int) -> pd.DataFrame:
+    """Monthly rolling statistics per area using months [m-13, m-2], for m up to last_mi + 2."""
     h = hist[[key, "mi", "logp", "ppsf"]].dropna(subset=[key])
-    months = range(h["mi"].min() + 2, h["mi"].max() + 40)
+    months = range(h["mi"].min() + 2, last_mi + 3)
     out = []
     for area, g in h.groupby(key, sort=False):
         mi = g["mi"].to_numpy()
@@ -118,10 +119,13 @@ def market_features(df: pd.DataFrame, history_end: str) -> pd.DataFrame:
     df["mi"] = df["time_index_months"]
     df["logp"] = np.log(df["sale_price"])
     df["ppsf"] = df["sale_price"] / df["char_bldg_sf"]
-    hist = df[df["sale_date"] <= pd.Timestamp(history_end)]
+    end = pd.Timestamp(history_end)
+    hist = df[df["sale_date"] <= end]
+    last_mi = (end.year - 2014) * 12 + end.month - 1
+    df["mi_stats"] = df["mi"].clip(upper=last_mi + 2)
     for key, prefix in [("nbhd", "nbhd"), ("township_code", "town")]:
-        stats = _window_stats(hist, key, prefix)
-        df = df.merge(stats, on=[key, "mi"], how="left")
+        stats = _window_stats(hist, key, prefix, last_mi).rename(columns={"mi": "mi_stats"})
+        df = df.merge(stats, on=[key, "mi_stats"], how="left")
     # previous sale of the same PIN (>= 30 days earlier, within history)
     h = hist[["pin", "sale_date", "logp"]].sort_values("sale_date")
     cur = df[["sale_id", "pin", "sale_date"]].copy()
@@ -133,7 +137,7 @@ def market_features(df: pd.DataFrame, history_end: str) -> pd.DataFrame:
     df = df.merge(m[["sale_id", "prev_logp", "months_since_prev_sale"]], on="sale_id", how="left")
     df["has_prev_sale"] = df["prev_logp"].notna().astype(int)
     df["nbhd_rel_prev"] = df["prev_logp"] - df["nbhd_med_logp_12m"]  # prior price relative to area then
-    return df.drop(columns=["mi", "logp", "ppsf"])
+    return df.drop(columns=["mi", "mi_stats", "logp", "ppsf"])
 
 
 FEATURE_GROUPS = {
