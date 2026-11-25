@@ -114,7 +114,7 @@ nbhd_med_logp_6m,market_history,numeric,log sale price statistic over the window
 nbhd_med_ppsf_12m,market_history,numeric,median price per sq ft over the window,USD / sq ft,"Assessor parcel sales (wvhk-k5uv), prior sales only","sales in months m-13..m-2, recorded before the history cut-off",0.02,46632,False,True
 nbhd_n_12m,market_history,numeric,number of prior sales in the window,count,"Assessor parcel sales (wvhk-k5uv), prior sales only","sales in months m-13..m-2, recorded before the history cut-off",0.02,576,False,True
 nbhd_n_3m,market_history,numeric,number of prior sales in the window,count,"Assessor parcel sales (wvhk-k5uv), prior sales only","sales in months m-13..m-2, recorded before the history cut-off",0.02,185,False,True
-nbhd_rel_prev,market_history,numeric,previous sale price relative to the neighbourhood median at the time,log points,"Assessor parcel sales (wvhk-k5uv), prior sales only","sales in months m-13..m-2, recorded before the history cut-off",76.35,64373,False,True
+nbhd_rel_prev,market_history,numeric,previous log sale price minus neighbourhood median log price in the current valuation window,log points,"Assessor parcel sales (wvhk-k5uv), prior sales only",same-parcel prior sale (at least 30 days earlier) and current m-13..m-2 area window; both within history cutoff,76.35,64373,False,True
 town_growth_6m,market_history,numeric,change in median log price over the window,log points,"Assessor parcel sales (wvhk-k5uv), prior sales only","sales in months m-13..m-2, recorded before the history cut-off",0.0,3160,False,True
 town_iqr_logp_12m,market_history,numeric,log sale price statistic over the window,log USD,"Assessor parcel sales (wvhk-k5uv), prior sales only","sales in months m-13..m-2, recorded before the history cut-off",0.0,3241,False,True
 town_mean_logp_12m,market_history,numeric,log sale price statistic over the window,log USD,"Assessor parcel sales (wvhk-k5uv), prior sales only","sales in months m-13..m-2, recorded before the history cut-off",0.0,3648,False,True
@@ -123,18 +123,16 @@ town_med_logp_6m,market_history,numeric,log sale price statistic over the window
 town_med_ppsf_12m,market_history,numeric,median price per sq ft over the window,USD / sq ft,"Assessor parcel sales (wvhk-k5uv), prior sales only","sales in months m-13..m-2, recorded before the history cut-off",0.0,3409,False,True
 town_n_12m,market_history,numeric,number of prior sales in the window,count,"Assessor parcel sales (wvhk-k5uv), prior sales only","sales in months m-13..m-2, recorded before the history cut-off",0.0,1765,False,True
 town_n_3m,market_history,numeric,number of prior sales in the window,count,"Assessor parcel sales (wvhk-k5uv), prior sales only","sales in months m-13..m-2, recorded before the history cut-off",0.0,854,False,True
-prev_logp,market_history,numeric,log price of this parcel's previous sale (>= 30 days earlier),log USD,"Assessor parcel sales (wvhk-k5uv), prior sales only","sales in months m-13..m-2, recorded before the history cut-off",76.35,10306,False,True
-months_since_prev_sale,market_history,numeric,months since this parcel's previous sale,months,"Assessor parcel sales (wvhk-k5uv), prior sales only","sales in months m-13..m-2, recorded before the history cut-off",76.35,3119,False,True
-has_prev_sale,market_history,numeric,indicator,0/1,"Assessor parcel sales (wvhk-k5uv), prior sales only","sales in months m-13..m-2, recorded before the history cut-off",0.0,2,False,True
-macro_caseshiller_chi,macro,numeric,price / consumer index level,index,FRED,value published before the sale month (series-specific lag),0.0,96,False,True
-macro_caseshiller_chi_chg12m,macro,numeric,change over the previous 12 months / 4 quarters,same unit as level,FRED,value published before the sale month (series-specific lag),0.0,96,False,True
-macro_cpi,macro,numeric,price / consumer index level,index,FRED,value published before the sale month (series-specific lag),0.0,95,False,True
-macro_cpi_chg12m,macro,numeric,change over the previous 12 months / 4 quarters,same unit as level,FRED,value published before the sale month (series-specific lag),0.0,96,False,True
-macro_fedfunds,macro,numeric,effective federal funds rate,percent,FRED,value published before the sale month (series-specific lag),0.0,58,False,True
-macro_fedfunds_chg12m,macro,numeric,change over the previous 12 months / 4 quarters,same unit as level,FRED,value published before the sale month (series-specific lag),0.0,67,False,True
-macro_fhfa_hpi,macro,numeric,price / consumer index level,index,FRED,value published before the sale month (series-specific lag),0.0,33,False,True
-macro_fhfa_hpi_chg4q,macro,numeric,change over the previous 12 months / 4 quarters,same unit as level,FRED,value published before the sale month (series-specific lag),0.0,32,False,True
-macro_mortgage30,macro,numeric,30-year fixed mortgage rate,percent,FRED,value published before the sale month (series-specific lag),0.0,94,False,True
-macro_mortgage30_chg12m,macro,numeric,change over the previous 12 months / 4 quarters,same unit as level,FRED,value published before the sale month (series-specific lag),0.0,96,False,True
-macro_unemp_cook,macro,numeric,Cook County unemployment rate,percent,FRED,value published before the sale month (series-specific lag),0.0,49,False,True
-macro_unemp_cook_chg12m,macro,numeric,change over the previous 12 months / 4 quarters,same unit as level,FRED,value published before the sale month (series-specific lag),0.0,66,False,True
+prev_logp,market_history,numeric,log price of this parcel's previous sale (>= 30 days earlier),log USD,"Assessor parcel sales (wvhk-k5uv), prior sales only","same-parcel sale at least 30 days earlier and within the history cutoff",76.35,10306,False,True
+months_since_prev_sale,market_history,numeric,months since this parcel's previous sale,months,"Assessor parcel sales (wvhk-k5uv), prior sales only","same-parcel sale at least 30 days earlier and within the history cutoff",76.35,3119,False,True
+has_prev_sale,market_history,numeric,indicator,0/1,"Assessor parcel sales (wvhk-k5uv), prior sales only","same-parcel sale at least 30 days earlier and within the history cutoff",0.0,2,False,True
+macro_caseshiller_chi,macro,numeric,house price index level,index,FRED,series-specific observation lag; latest available revision,0.0,96,False,True
+macro_caseshiller_chi_chg12m,macro,numeric,change over the previous 12 months / 4 quarters,same unit as level,FRED,series-specific observation lag; latest available revision,0.0,96,False,True
+macro_fedfunds,macro,numeric,effective federal funds rate,percent,FRED,series-specific observation lag; latest available revision,0.0,58,False,True
+macro_fedfunds_chg12m,macro,numeric,change over the previous 12 months / 4 quarters,same unit as level,FRED,series-specific observation lag; latest available revision,0.0,67,False,True
+macro_fhfa_hpi,macro,numeric,house price index level,index,FRED,series-specific observation lag; latest available revision,0.0,33,False,True
+macro_fhfa_hpi_chg4q,macro,numeric,change over the previous 12 months / 4 quarters,same unit as level,FRED,series-specific observation lag; latest available revision,0.0,32,False,True
+macro_mortgage30,macro,numeric,30-year fixed mortgage rate,percent,FRED,series-specific observation lag; latest available revision,0.0,94,False,True
+macro_mortgage30_chg12m,macro,numeric,change over the previous 12 months / 4 quarters,same unit as level,FRED,series-specific observation lag; latest available revision,0.0,96,False,True
+macro_unemp_cook,macro,numeric,Cook County unemployment rate,percent,FRED,series-specific observation lag; latest available revision,0.0,49,False,True
+macro_unemp_cook_chg12m,macro,numeric,change over the previous 12 months / 4 quarters,same unit as level,FRED,series-specific observation lag; latest available revision,0.0,66,False,True

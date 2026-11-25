@@ -9,20 +9,22 @@
   (a) derived from the regression prediction, (b) direct classifiers (DT, RF, boosting).
 - **Discrepancy detection:** a sale is flagged *potentially over-valued* (observed ≫ predicted) or
   *under-valued* (observed ≪ predicted) when its log-residual lies outside the 5th–95th percentile
-  band of validation-period residuals.
+  band of separate calibration-period residuals from the saved final model.
 
 ## Prediction-time information rule
-Every feature must be known on the sale date:
-- Property characteristics: assessor tax-year record for the sale year (state as of 1 January).
+The historical valuation uses the sale date as its reference timestamp. Source availability
+assumptions and limitations are documented in [the leakage audit](leakage_audit.md).
+- Property characteristics: assessor tax-year record from the sale year or earlier.
 - Neighbourhood market statistics: computed from **strictly earlier** sales (sale date < current
   sale date), never including the property's own sale.
-- Macro series: lagged by their publication delay (see `src/data/external.py`).
-- ACS 5-year census: vintage = sale year − 2 (release date rule).
+- Macro series: series-specific observation lags applied to the latest available revisions.
+- ACS 5-year census (optional): vintage = sale year − 2.
 
 ## Target transformation
 Sale prices are strongly right-skewed. Models are trained on `log(price)`;
-predictions are back-transformed with `exp(·)` and multiplied by a smearing factor
-(Duan 1983) estimated on the training residuals. Metrics are reported in **dollars and log scale**.
+predictions are back-transformed with `exp(·)`. For fitted regressions the dollar estimate uses a
+smearing factor (Duan 1983) estimated on fitting residuals. The county and neighbourhood median
+baselines use a factor of exactly 1 to preserve their raw predictions.
 
 ## Inflation
 Prices are kept **nominal**. Market level is captured with time features (year, month) and
@@ -31,10 +33,11 @@ validation shows how performance decays in later periods. Deflating by HPI is di
 
 ## Splits
 - Train: sales 2015-01-01 → 2022-12-31
-- Validation (tuning, imputation choice, model selection): 2023
+- Validation (tuning, imputation comparison, model selection): January–June 2023
+- Interval calibration: July–December 2023, using the saved final fit
 - Test (touched once, final reporting): 2024–2025
 - Drift check: 2026 partial year
-- Walk-forward: train ≤ Y, test Y+1 for Y = 2018…2024
+- Development walk-forward: train through Y−1 and score on Y, for Y = 2018…2022 (quick mode: 2022)
 - Spatial: GroupKFold by township on the training period (new-neighbourhood generalisation)
 
 ## Scope
@@ -52,11 +55,14 @@ county server that was 10–25 min per year with frequent timeouts.
   earlier year never leaks future information. `prox_year_used` records which year was used.
 
 ## Sampling and compute
-About 377k cleaned sales fall in the 2015–2022 training period. Model tuning uses a 200k stratified
-sample (sale year × township × single/multi-family × price decile), so every stratum keeps its
-share and the price tails are not thinned. Validation, test and drift rows are never sampled.
+About 377k cleaned sales fell in 2015–2022 in the earlier funnel. Model tuning uses up to 100,000
+stratified training rows (20,000 in quick mode). Strata combine sale year, township,
+single/multi-family and price decile. Allocation is approximately proportional, with at least one
+row per stratum when the budget permits. All validation, calibration, test and drift rows are kept.
 The reason is compute: the grid covers 13 models, two of which (sklearn AdaBoost and
-GradientBoosting) are single-threaded, on a 16 GB laptop. Final models are refit on the full
-2015–2023 period. Walk-forward uses 150k training rows per year and the ablation a 60k
-subsample; both are relative comparisons, where the sample size matters less.
-`reports/metrics/split_summary.csv` lists the row counts per split.
+GradientBoosting) are single-threaded, on a 16 GB laptop. Final models refit on the same
+2015–2022 sample plus all January–June 2023 rows. The calibration and test tables share a market
+history cutoff of June 30, 2023. Walk-forward uses at most 100,000 stratified fitting rows per
+fold (20,000 in quick mode), and ablation uses up to 60,000 training rows.
+`reports/metrics/split_summary.csv` records split counts, `train_sample_shares.csv` records
+original and sampled shares, and `benchmark_test.csv` records exact final fitting counts.

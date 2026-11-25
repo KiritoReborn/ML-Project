@@ -1,7 +1,8 @@
 # Leakage audit
 
-Target: observed arm's-length sale price (modelled as log price). Setting: hedonic valuation at the
-sale date. A feature is admitted only if its value was knowable on the sale date.
+The target is the observed price of screened residential sales, modelled as log price. Screening
+can retain non-arm's-length transactions. The recorded sale date is the historical valuation
+timestamp. The checks below constrain recorded dates and tax years. Actual availability can differ.
 
 | Feature group | Examples | Decision | Reason / safeguard |
 |---|---|---|---|
@@ -9,15 +10,44 @@ sale date. A feature is admitted only if its value was knowable on the sale date
 | Assessed / market values (Assessor) | `Assessed Values` dataset, Board of Review values | **Excluded** (never downloaded) | Assessments are set by models trained on these same sales, often after the sale → target proxy. |
 | Buyer / seller names, mortgage, transfer tax, deed doc number | `buyer_name`, `doc_no` | **Excluded** | Recorded at/after closing; privacy; transfer tax is a function of price. |
 | Deed type / sale-validity flags | `deed_type`, `sale_filter_*` | **Used for filtering only**, not as model inputs | Describe the transaction, not the property; `flag_distressed` used only in error analysis. |
-| Building characteristics | sqft, year built, rooms, baths, garage, basement, construction | **Included** | Assessor tax-year record for the sale year (state as of 1 Jan of that year); falls back to year−1. Never a later tax year. *Caveat:* records may be corrected after publication. |
+| Building characteristics | sqft, year built, rooms, baths, garage, basement, construction | **Included** | Assessor tax-year record for the sale year, falling back to year−1. Within-year corrections can arrive later. |
 | Property age | `age_at_sale = sale_year − year_built` | **Included** | Computed from sale date. |
 | Parcel location | lat/lon, township, neighbourhood, municipality, school district, zip | **Included** | Fixed geography; parcel-universe record for sale year (or year−1). |
-| Environmental / zoning-type flags | FEMA flood zone, First Street flood factor, airport noise, TIF/SSA/opportunity zone | **Included, with caveat** | Some layers are only available for recent years and are carried as the record for that tax year; documented as limitation. |
+| Environmental / zoning-type flags | FEMA flood zone, First Street flood factor, airport noise, TIF/SSA/opportunity zone | **Included, with caveat** | Missing hazard values and district codes remain unknown. Layer publication dates may differ from tax years. |
 | Amenity distances | distance to CTA/Metra stop, park, lake, hospital, highway, etc. | **Included, with caveat** | Assessor proximity table per tax year (≤ sale year, fallback up to 2 years back). Data-year of some layers is newer than early sales (infrastructure is mostly static). |
-| Neighbourhood market statistics | `nbhd_med_logp_12m`, `town_med_ppsf_12m`, sales counts, growth | **Included, leakage-safe** | Computed from sales in months [m−13, m−2] only (own sale, same-month and future sales excluded; 1-month recording-lag gap). History truncated at `history_end` = last training date (val run) or last validation date (test run). |
-| Previous sale of the same property | `prev_logp`, `months_since_prev_sale` | **Included, leakage-safe** | Only sales ≥ 30 days earlier and ≤ `history_end`. Repeat sales spanning train/test are reported. |
+| Neighbourhood market statistics | `nbhd_med_logp_12m`, `town_med_ppsf_12m`, sales counts, growth | **Included, date-filtered** | Recorded sales in months [m−13, m−2], with a December 31, 2022 cutoff for tuning and June 30, 2023 cutoff for calibration and testing. |
+| Previous sale of the same property | `prev_logp`, `months_since_prev_sale` | **Included, date-filtered** | Same PIN, at least 30 days earlier and within the applicable history cutoff. |
 | Calendar / time | year, month, sin/cos, time index | **Included** | Known at sale date; captures inflation and seasonality. |
-| Macro indicators | 30y mortgage rate, Case-Shiller Chicago, FHFA HPI, Cook unemployment, CPI, Fed funds | **Included, lagged** | Lagged by publication delay: weekly rate → previous month; monthly series → 2–3 months; FHFA quarterly → quarter ended ≥ 3 months before sale. Latest vintage values used (revision caveat). |
-| Census ACS 5-year (optional) | tract income, owner share, poverty, education | **Included if available, lagged** | Vintage = sale year − 2 (released Dec of vintage+1). |
-| Target encoding of high-cardinality areas | neighbourhood code | **Replaced** by the time-safe market statistics above; frequency encoding fit on training data only. | Avoids in-fold target leakage. |
-| Preprocessing (imputation, scaling, PCA, encoders) | — | **Fit on training period only** | Implemented inside sklearn `Pipeline`. |
+| Macro indicators | 30y mortgage rate, Case-Shiller Chicago, FHFA HPI, Cook unemployment, Fed funds | **Included, lagged** | Previous month for the mortgage and Fed funds rates, two months for unemployment, three for Case-Shiller, and latest FHFA quarter ending at least three months before sale month. CPI level and change are excluded. |
+| Census ACS 5-year (optional) | tract income, owner share, poverty, education | **Included if available** | Uses the sale year minus two. Release dates and tract-vintage compatibility remain unverified. |
+| Encoding of high-cardinality areas | neighbourhood code | **Frequency encoding** | Frequencies use fitting rows. Market statistics are constructed separately with the recorded-date cutoffs above. |
+| Preprocessing (imputation, scaling, PCA, encoders) | — | **Fit on fitting rows only** | Implemented inside sklearn `Pipeline`. Final fit uses sampled 2015–22 and January–June 2023. |
+
+## Remaining limitations
+
+- **Source vintage (data #1).** CPI was removed because its lag could select values before
+  publication. Remaining macro lags approximate release timing using the latest available
+  observations. Historical revisions can introduce information unavailable on the recorded sale date.
+- **Sale publication delays (data #2).** A deed dated before the cutoff can reach the county data
+  months later. The pipeline uses recorded dates for comparables and previous sales. The backtest
+  is retrospective because historical source availability is unverified.
+- **Tax-year layers (data #3).** A same-year assessment update or parcel layer can arrive after
+  the valuation date. Tax-year cutoffs provide no guarantee about publication or layer data year.
+- **Repeat PINs and frozen history (data #5).** The same PIN may appear in several splits. The
+  results describe a mixture of previously observed and unseen properties. With the final cutoff
+  of June 2023, the 12-month comp window has aged out by August 2024. A pre-cutoff previous sale
+  can still be available.
+- **Previous-sale comparison (data #6).** `nbhd_rel_prev` subtracts the neighbourhood log-price
+  median for the current valuation window from the parcel's previous log sale price. The window
+  may include transactions that occurred after the previous sale.
+- **Serving inputs (model #2).** The app uses recent neighbourhood profiles, later sales history,
+  and carries market and macro values forward when monthly values are absent. Historical app
+  inputs can differ from benchmark inputs. The offline test and coverage scores describe the
+  fixed-history benchmark.
+- **Spatial validation (model #7).** Grouped township folds mix development years. The full
+  feature variant has access to historical prices from its held-out townships. The no-local-history
+  variant supports the cold-start comparison.
+- **Interpretation (model #8).** Permutation, PDP and ICE can vary engineered variables
+  independently of their source variables. Summed single-feature permutation scores do not
+  estimate joint effects. Feature selection rankings use fitting rows. SHAP explains the
+  transformed model in log-price units, and the app's SHAP base excludes smearing.

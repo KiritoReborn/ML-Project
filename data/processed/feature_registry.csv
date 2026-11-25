@@ -128,8 +128,6 @@ months_since_prev_sale,market_history,numeric,False,76.35,3119,True
 has_prev_sale,market_history,numeric,False,0.0,2,True
 macro_caseshiller_chi,macro,numeric,False,0.0,96,True
 macro_caseshiller_chi_chg12m,macro,numeric,False,0.0,96,True
-macro_cpi,macro,numeric,False,0.0,95,True
-macro_cpi_chg12m,macro,numeric,False,0.0,96,True
 macro_fedfunds,macro,numeric,False,0.0,58,True
 macro_fedfunds_chg12m,macro,numeric,False,0.0,67,True
 macro_fhfa_hpi,macro,numeric,False,0.0,33,True
