@@ -1,0 +1,92 @@
+{
+  "Median": {
+    "params": {},
+    "MAE": 214565.08032349506
+  },
+  "NbhdMedian": {
+    "params": {},
+    "MAE": 133149.84355531418
+  },
+  "OLS_core": {
+    "params": {},
+    "MAE": 177142.66720906415
+  },
+  "Ridge": {
+    "params": {
+      "alpha": 100
+    },
+    "MAE": 94433.14810844249
+  },
+  "Lasso": {
+    "params": {
+      "alpha": 0.0003
+    },
+    "MAE": 93731.1815608379
+  },
+  "DecisionTree": {
+    "params": {
+      "max_depth": 12,
+      "min_samples_leaf": 80
+    },
+    "MAE": 95592.04440859151
+  },
+  "RandomForest": {
+    "params": {
+      "n_estimators": 200,
+      "max_features": 0.4,
+      "min_samples_leaf": 3
+    },
+    "MAE": 82438.30890559207
+  },
+  "AdaBoost": {
+    "params": {
+      "n_estimators": 60,
+      "learning_rate": 0.3,
+      "depth": 8,
+      "loss": "linear"
+    },
+    "MAE": 94891.1923147517
+  },
+  "GradientBoosting": {
+    "params": {
+      "n_estimators": 300,
+      "max_depth": 6,
+      "learning_rate": 0.1
+    },
+    "MAE": 79988.57745124682
+  },
+  "HistGradientBoosting": {
+    "params": {
+      "max_iter": 800,
+      "learning_rate": 0.05,
+      "max_leaf_nodes": 31
+    },
+    "MAE": 77806.80245142429
+  },
+  "XGBoost": {
+    "params": {
+      "n_estimators": 1200,
+      "learning_rate": 0.05,
+      "max_depth": 6,
+      "min_child_weight": 5
+    },
+    "MAE": 76890.72920567325
+  },
+  "LightGBM": {
+    "params": {
+      "n_estimators": 1500,
+      "learning_rate": 0.05,
+      "num_leaves": 63,
+      "min_child_samples": 30
+    },
+    "MAE": 77184.05463967686
+  },
+  "CatBoost": {
+    "params": {
+      "iterations": 1500,
+      "learning_rate": 0.08,
+      "depth": 6
+    },
+    "MAE": 76988.23304811283
+  }
+}
