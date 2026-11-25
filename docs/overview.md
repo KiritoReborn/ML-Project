@@ -1,9 +1,8 @@
 # Project overview
 
-Predict the sale price of single-family and small multi-family homes in Cook County, Illinois
-(Chicago and suburbs) from building characteristics, location, amenity access, recent local market
-activity and macro conditions, at the moment of sale. Also flag sales whose price differs sharply
-from the model's valuation.
+Predict the sale price of single-family and small multi-family homes from building
+characteristics, location, amenity access, recent local market activity and macro conditions,
+at the moment of sale. Also flag sales whose price differs sharply from the model's valuation.
 
 ## Scope
 - **Sales:** Cook County Assessor recorded sales, 2015–2026, classes 202–212, 234, 278, 295
