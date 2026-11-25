@@ -16,7 +16,7 @@ import streamlit as st
 from src.config import FEATURE_STORE, FIGS, METRICS, MODELS, PREDICTIONS
 from src.inference.predict import build_row, comparables, interval_for, models, predict_all, store
 
-st.set_page_config(page_title="Cook County Home Valuation", layout="wide")
+st.set_page_config(page_title="Real Estate Price Prediction", layout="wide")
 
 CLASS_LABELS = {"202": "202 · 1-story, < 1,000 sqft", "203": "203 · 1-story, 1,000-1,800 sqft",
                 "204": "204 · 1-story, > 1,800 sqft", "205": "205 · 2+ story, > 62 yrs, < 2,200 sqft",
@@ -48,8 +48,8 @@ S = store()
 prof = S["profile"]
 prod = interval["model"] if interval else "LightGBM"
 
-st.title("🏠 Cook County Residential Valuation")
-st.caption(f"Hedonic sale-price model trained on {len(S['comps']):,} official Cook County Assessor arm's-length "
+st.title("🏠 Real Estate Price Prediction")
+st.caption(f"Hedonic sale-price model trained on {len(S['comps']):,} arm's-length "
            f"sales (2014-2026). Production model: **{prod}** (selected on 2023 validation MAE).")
 
 tabs = st.tabs(["Valuation", "Model comparison", "Explanation", "Comparable sales map",

@@ -1,6 +1,6 @@
-# Predicting Real Estate Prices (Cook County, IL)
+# Real Estate Price Prediction
 
-Hedonic valuation of residential sales (2015–2026) from Cook County Assessor open data, with
+Hedonic valuation of residential property sales (2015–2026) from public assessor records, with
 building characteristics, parcel location, amenity distances and lagged FRED macro series.
 Models range from neighbourhood-median and OLS baselines to Random Forest and six boosting libraries,
 evaluated on a strict chronological split with leakage-safe features. A Streamlit app serves the
@@ -27,6 +27,12 @@ pytest -q tests
 ```
 Data are not in Git. Every downloaded file is logged with its URL, query, row count and SHA-256 in
 `data/manifests/sources.csv`.
+
+## Data
+Residential sales from the Cook County Assessor (Illinois) open-data portal, joined with the
+assessor's building characteristics, parcel locations and amenity distances, plus lagged FRED
+macro series. Single-family and small multi-family homes, 2015–2026. Sources and caveats:
+[docs/data_sources.md](docs/data_sources.md).
 
 ## Splits
 | Split | Sales | Use |
