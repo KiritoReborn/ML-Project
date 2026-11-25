@@ -1,0 +1,125 @@
+"""Error breakdown of the test-period predictions by segment, for every model.
+"""
+from __future__ import annotations
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+import seaborn as sns
+
+from src.config import FIGS, METRICS, PREDICTIONS
+
+sns.set_theme(style="whitegrid")
+
+
+def main() -> None:
+    p = pd.read_parquet(PREDICTIONS / "predictions_test.parquet")
+    p = p[p["split"] == "test"].copy()
+    models = [c.removeprefix("pred_") for c in p.columns if c.startswith("pred_")]
+    y = np.exp(p["y"])
+    for m in models:
+        pr = np.exp(p[f"pred_{m}"])
+        p[f"ape_{m}"] = (pr - y).abs() / y
+        p[f"ae_{m}"] = (pr - y).abs()
+        p[f"res_{m}"] = p["y"] - p[f"pred_{m}"]  # log residual: + => sold above prediction
+    p["price_decile"] = pd.qcut(y, 10, labels=[f"D{i}" for i in range(1, 11)])
+    p["price_segment"] = np.select([y >= y.quantile(.99), y >= y.quantile(.95), y <= y.quantile(.05)],
+                                   ["top 1% (luxury)", "top 1-5%", "bottom 5%"], "middle 90%")
+    p["age_band"] = pd.cut(p["age_at_sale"], [-1, 10, 30, 60, 90, 200], labels=["0-10", "11-30", "31-60", "61-90", "90+"])
+    p["sale_type"] = np.where(p["flag_distressed"], "distressed (judicial/REO)", "regular")
+    p["property_type"] = np.where(p["is_multifamily"] == 1, "multi-family (2-6 units)", "single-family")
+    p["dist_band"] = pd.cut(p["dist_loop_km"], [0, 10, 20, 30, 45, 100], labels=["<10km", "10-20", "20-30", "30-45", "45+"])
+
+    # segment tables (MedAPE) for every model
+    seg_tables = []
+    for by in ["sale_year", "price_decile", "price_segment", "property_type", "class", "age_band",
+               "sale_type", "dist_band", "township_code"]:
+        g = p.groupby(by, observed=True)
+        t = pd.DataFrame({m: g[f"ape_{m}"].median() for m in models})
+        t["n"] = g.size()
+        t.insert(0, "segment", t.index.astype(str))
+        t.insert(0, "by", by)
+        seg_tables.append(t.reset_index(drop=True))
+    seg = pd.concat(seg_tables, ignore_index=True)
+    seg.to_csv(METRICS / "E_segment_medape.csv", index=False)
+
+    show = [m for m in models if m not in ("Median",)]
+    for by in ["price_decile", "price_segment", "sale_type", "age_band", "dist_band", "property_type"]:
+        t = seg[seg.by == by].set_index("segment")[show]
+        if t.empty or t.isna().all().all():
+            print(f"skip heatmap {by}: no data")
+            continue
+        fig, ax = plt.subplots(figsize=(13, .55 * len(t) + 2))
+        sns.heatmap(t * 100, annot=True, fmt=".0f", cmap="Reds", ax=ax, cbar_kws={"label": "MedAPE %"})
+        ax.set_title(f"Median absolute % error by {by} (test 2024-25)")
+        fig.tight_layout(); fig.savefig(FIGS / f"E_medape_by_{by}.png", dpi=120); plt.close(fig)
+
+    # township map of errors for the best model
+    bench = pd.read_csv(METRICS / "benchmark_test.csv")
+    bench = bench[bench.split == "test"].sort_values("MAE")
+    best = bench.iloc[0]["model"]
+    tw = p.groupby("township_code").agg(lat=("lat", "median"), lon=("lon", "median"),
+                                        medape=(f"ape_{best}", "median"), n=("y", "size"))
+    fig, ax = plt.subplots(figsize=(7, 8))
+    sc = ax.scatter(tw.lon, tw.lat, c=tw.medape * 100, s=tw.n / 20, cmap="Reds")
+    fig.colorbar(sc, label="MedAPE %"); ax.set_title(f"{best}: error by township (size = #sales)")
+    fig.tight_layout(); fig.savefig(FIGS / "E_township_error_map.png", dpi=120); plt.close(fig)
+
+    # actual vs predicted & residuals for each model
+    n = len(show); cols = 4; rows = int(np.ceil(n / cols))
+    fig, axes = plt.subplots(rows, cols, figsize=(4.2 * cols, 4 * rows), sharex=True, sharey=True)
+    s = p.sample(min(15000, len(p)), random_state=0)
+    for ax, m in zip(axes.ravel(), show):
+        ax.scatter(s["y"], s[f"pred_{m}"], s=1, alpha=.25)
+        lo, hi = s["y"].quantile([.001, .999])
+        ax.plot([lo, hi], [lo, hi], "r--", lw=1); ax.set_title(m, fontsize=10)
+    for ax in axes.ravel()[n:]:
+        ax.axis("off")
+    fig.supxlabel("actual log price"); fig.supylabel("predicted log price")
+    fig.tight_layout(); fig.savefig(FIGS / "E_actual_vs_pred_all_models.png", dpi=110); plt.close(fig)
+
+    fig, ax = plt.subplots(1, 2, figsize=(14, 4.5))
+    ax[0].scatter(s[f"pred_{best}"], s[f"res_{best}"], s=1, alpha=.25); ax[0].axhline(0, color="r")
+    ax[0].set_xlabel("predicted log price"); ax[0].set_ylabel("log residual"); ax[0].set_title(f"{best}: residuals vs predicted")
+    for m in ["NbhdMedian", "Ridge", "RandomForest", best]:
+        if f"ape_{m}" in p:
+            sns.ecdfplot(p[f"ape_{m}"].clip(upper=1), ax=ax[1], label=m)
+    ax[1].set_xlabel("absolute % error (clipped at 100%)"); ax[1].legend(); ax[1].set_title("Error distribution (ECDF)")
+    fig.tight_layout(); fig.savefig(FIGS / "E_residuals_best.png", dpi=120); plt.close(fig)
+
+    # Jaccard overlap of each model's worst-5% errors
+    worst = {m: set(p.index[p[f"ape_{m}"] >= p[f"ape_{m}"].quantile(.95)]) for m in show}
+    J = pd.DataFrame([[len(worst[a] & worst[b]) / len(worst[a] | worst[b]) for b in show] for a in show],
+                     index=show, columns=show)
+    J.to_csv(METRICS / "E_worst5_overlap_jaccard.csv")
+    fig, ax = plt.subplots(figsize=(10, 8))
+    sns.heatmap(J, annot=True, fmt=".2f", cmap="Blues", ax=ax); ax.set_title("Overlap (Jaccard) of each model's worst-5% errors")
+    fig.tight_layout(); fig.savefig(FIGS / "E_worst_overlap.png", dpi=120); plt.close(fig)
+
+    # records that are in the worst 5% for most models
+    p["n_models_worst"] = sum(p.index.isin(list(w)).astype(int) for w in worst.values())
+    hard = p["n_models_worst"] >= 0.75 * len(show)
+    prof_cols = ["char_bldg_sf", "age_at_sale", "dist_loop_km", "flag_distressed", "flag_extreme_low",
+                 "flag_extreme_high", "is_multifamily"]
+    prof = pd.DataFrame({"hard_cases": p.loc[hard, prof_cols].mean(), "all_test": p[prof_cols].mean()})
+    prof.loc["actual_price_median"] = [y[hard].median(), y.median()]
+    prof.loc["n"] = [hard.sum(), len(p)]
+    prof.loc["share_sold_above_prediction"] = [(p.loc[hard, f"res_{best}"] > 0).mean(), (p[f"res_{best}"] > 0).mean()]
+    prof.to_csv(METRICS / "E_hard_case_profile.csv")
+
+    # largest errors, without identifiers
+    top = p.sort_values(f"ape_{best}", ascending=False).head(25)
+    top_tbl = pd.DataFrame({
+        "sale_year": top.sale_year, "township": top.township_code, "class": top["class"],
+        "bldg_sqft": top.char_bldg_sf, "age": top.age_at_sale, "distressed": top.flag_distressed,
+        "actual_usd": np.exp(top.y).round(-3), f"pred_{best}_usd": np.exp(top[f"pred_{best}"]).round(-3),
+        "APE": top[f"ape_{best}"].round(2), "n_models_in_worst5": top.n_models_worst})
+    top_tbl.to_csv(METRICS / "E_top_errors.csv", index=False)
+    print(seg[seg.by.isin(["price_segment", "sale_type"])].to_string())
+    print(prof)
+
+
+if __name__ == "__main__":
+    main()
