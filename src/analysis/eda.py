@@ -12,8 +12,8 @@ from scipy import stats
 from scipy.spatial import cKDTree
 from statsmodels.stats.outliers_influence import variance_inflation_factor
 
-from src.config import CFG, FIGS, METRICS, REPORTS
-from src.models.data import feature_lists, load, stratified_train_sample
+from src.config import FIGS, METRICS, REPORTS
+from src.models.data import feature_lists, load, price_deciles, stratified_train_sample
 
 sns.set_theme(style="whitegrid", context="notebook")
 OUT = []
@@ -33,6 +33,9 @@ def save(fig, name):
 def morans_i(values: np.ndarray, coords: np.ndarray, k: int = 8, n_perm: int = 199,
               seed: int = 0) -> tuple[float, float]:
     """Moran's I with row-standardised k-nearest-neighbour weights and a permutation p-value."""
+    if len(values) < 2 or np.ptp(values) == 0:
+        return np.nan, np.nan
+    k = min(k, len(values) - 1)
     _, idx = cKDTree(coords).query(coords, k=k + 1)
     nb = idx[:, 1:]
     z = values - values.mean()
@@ -47,19 +50,30 @@ def morans_i(values: np.ndarray, coords: np.ndarray, k: int = 8, n_perm: int = 1
 
 
 def split_summary(df: pd.DataFrame) -> pd.DataFrame:
-    yrs = CFG["years"]
     used_train = len(stratified_train_sample(df))
     rows = []
-    for s in ["train", "val", "test", "drift"]:
+    for s in ["train", "val", "cal", "test", "drift"]:
         sub = df[df["split"] == s]
         if not len(sub):
             continue
-        rows.append({"split": s, "years": f"{yrs[s][0]}-{yrs[s][1]}", "first_sale": sub.sale_date.min().date(),
+        rows.append({"split": s, "first_sale": sub.sale_date.min().date(),
                      "last_sale": sub.sale_date.max().date(), "rows": len(sub),
-                     "rows_used_for_fitting": used_train if s == "train" else len(sub),
+                     "rows_used_for_fitting": used_train if s == "train" else (len(sub) if s == "val" else 0),
                      "median_price": float(sub.sale_price.median()), "townships": sub.township_code.nunique(),
                      "neighbourhoods": sub.nbhd.nunique()})
     return pd.DataFrame(rows)
+
+
+def vif_table(X):
+    X = X.dropna()
+    X = X.loc[:, X.nunique() > 1]
+    if X.shape[1] < 2 or len(X) <= X.shape[1] + 1:
+        return pd.DataFrame(columns=["feature", "VIF"])
+    X = X.sample(min(50_000, len(X)), random_state=0)
+    X = (X - X.mean()) / X.std()
+    X["const"] = 1.0
+    return pd.DataFrame({"feature": X.columns[:-1],
+                         "VIF": [variance_inflation_factor(X.values, i) for i in range(X.shape[1] - 1)]})
 
 
 def main() -> None:
@@ -72,13 +86,22 @@ def main() -> None:
     note("- Train rows are a stratified sample (year x township x property type x price decile): "
          f"{int(sp.loc[sp.split == 'train', 'rows_used_for_fitting'].iloc[0]):,} of "
          f"{int(sp.loc[sp.split == 'train', 'rows'].iloc[0]):,}")
+    tr = df[df.split == "train"].copy()
+    tr["price_decile"] = price_deciles(tr["sale_price"])
+    sample = tr.loc[stratified_train_sample(tr)]
+    shares = []
+    for by in ["sale_year", "township_code", "class", "price_decile"]:
+        share = pd.concat([tr[by].value_counts(normalize=True, dropna=False).rename("original_share"),
+                           sample[by].value_counts(normalize=True, dropna=False).rename("sample_share")], axis=1)
+        shares.append(share.fillna(0).rename_axis("group").reset_index().assign(by=by))
+    pd.concat(shares, ignore_index=True).to_csv(METRICS / "train_sample_shares.csv", index=False)
     note(f"- Townships: {df.township_code.nunique()}, assessor neighbourhoods: {df.nbhd.nunique()}, "
          f"municipalities: {df.cook_municipality_name.nunique()}, classes: {df['class'].nunique()}")
 
     # coverage
     fig, ax = plt.subplots(1, 2, figsize=(14, 4))
     df.set_index("sale_date").resample("MS").size().plot(ax=ax[0])
-    ax[0].set_title("Arm's-length residential sales per month"); ax[0].set_ylabel("sales")
+    ax[0].set_title("Screened residential sales per month"); ax[0].set_ylabel("sales")
     df["class"].value_counts().sort_index().plot.bar(ax=ax[1]); ax[1].set_title("Sales by assessor class")
     save(fig, "coverage_time_class")
     fig, ax = plt.subplots(figsize=(14, 4))
@@ -87,7 +110,9 @@ def main() -> None:
 
     # target distribution
     sk_raw, sk_log = stats.skew(df["sale_price"]), stats.skew(df["y"])
-    _, lam = stats.boxcox(df["sale_price"].sample(100000, random_state=0))
+    lam = np.nan
+    if df["sale_price"].nunique() > 1:
+        _, lam = stats.boxcox(df["sale_price"].sample(min(100_000, len(df)), random_state=0))
     note(f"- Sale price: median ${df.sale_price.median():,.0f}, mean ${df.sale_price.mean():,.0f}, "
          f"skewness raw={sk_raw:.2f}, log={sk_log:.2f}, Box-Cox lambda={lam:.3f} (≈0 ⇒ log transform justified)")
     fig, ax = plt.subplots(1, 2, figsize=(13, 4))
@@ -134,7 +159,7 @@ def main() -> None:
     # outliers
     fig, ax = plt.subplots(1, 2, figsize=(14, 4.5))
     sns.boxplot(data=df, x="class", y="y", ax=ax[0], fliersize=1); ax[0].set_title("log price by class")
-    d3 = df.sample(50000, random_state=0)
+    d3 = df.sample(min(50_000, len(df)), random_state=0)
     ax[1].scatter(d3["char_bldg_sf"], d3["sale_price"], s=2, alpha=.2); ax[1].set_xscale("log"); ax[1].set_yscale("log")
     ax[1].set_xlabel("building sqft"); ax[1].set_ylabel("price"); ax[1].set_title("Price vs building area (log-log)")
     save(fig, "outliers_relationships")
@@ -153,17 +178,17 @@ def main() -> None:
                 "prox_nearest_metra_stop_km", "nbhd_med_logp_12m", "town_med_logp_12m", "macro_mortgage30",
                 "macro_caseshiller_chi", "time_index_months"]
     vif_cols = [c for c in vif_cols if c in tr.columns]
-    X = tr[vif_cols].dropna().sample(50000, random_state=0)
-    X = (X - X.mean()) / X.std()
-    X["const"] = 1.0
-    vif = pd.DataFrame({"feature": vif_cols, "VIF": [variance_inflation_factor(X.values, i) for i in range(len(vif_cols))]})
+    vif = vif_table(tr[vif_cols])
     vif.sort_values("VIF", ascending=False).to_csv(METRICS / "vif.csv", index=False)
-    note("- VIF (top): " + ", ".join(f"{r.feature}={r.VIF:.1f}" for r in vif.sort_values("VIF", ascending=False).head(6).itertuples()))
+    note("- VIF skipped (insufficient complete rows or variation)." if vif.empty else
+         "- VIF (top): " + ", ".join(f"{r.feature}={r.VIF:.1f}" for r in vif.sort_values("VIF", ascending=False).head(6).itertuples()))
 
     # missingness
     keys = ["char_bldg_sf", "char_yrblt", "char_beds", "char_land_sf", "char_air", "lat",
             "prox_lake_michigan_km", "prox_nearest_cta_stop_km", "env_flood_fs_factor",
-            "access_cmap_walk_total_score", "nbhd_med_logp_12m", "prev_logp", "macro_mortgage30"]
+            "access_cmap_walk_total_score", "nbhd_med_logp_12m", "prev_logp", "macro_mortgage30",
+            "flood_fema_sfha", "ohare_noise_contour", "in_tax_tif_district", "in_tax_special_service_area",
+            "in_econ_qualified_opportunity_zone", "in_econ_enterprise_zone", "in_econ_central_business_district"]
     keys = [k for k in keys if k in df.columns]
     miss = df[keys].isna() | (df[keys].astype(str) == "missing")
     for by in ["sale_year", "township_name", "class"]:
@@ -188,11 +213,12 @@ def main() -> None:
     coords = np.column_stack([nb["lat"], nb["lon"] * np.cos(np.radians(nb["lat"].mean()))])
     I, p_val = morans_i(nb["y"].to_numpy(), coords)
     r = df[["y", "nbhd_med_logp_12m"]].dropna().corr().iloc[0, 1]
-    pd.DataFrame([{"level": "neighbourhood median log price (train)", "n_units": len(nb), "k_neighbours": 8,
+    k = max(0, min(8, len(nb) - 1))
+    pd.DataFrame([{"level": "neighbourhood median log price (train)", "n_units": len(nb), "k_neighbours": k,
                    "morans_I": I, "p_value_perm": p_val, "corr_y_prior_nbhd_median": r}]
                  ).to_csv(METRICS / "spatial_autocorrelation.csv", index=False)
     note(f"- Spatial structure: Moran's I of neighbourhood median log price = {I:.2f} (perm. p = {p_val:.3f}, "
-         f"{len(nb)} neighbourhoods, 8-NN weights); corr(log price, prior neighbourhood median) = {r:.3f}. "
+         f"{len(nb)} neighbourhoods, {k}-NN weights); corr(log price, prior neighbourhood median) = {r:.3f}. "
          "Nearby sales share information, so validation is chronological and also grouped by township.")
     (REPORTS / "eda_summary.md").write_text("\n".join(OUT), encoding="utf-8")
 

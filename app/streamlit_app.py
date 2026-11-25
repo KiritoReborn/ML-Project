@@ -2,6 +2,7 @@
 """
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -13,8 +14,9 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 
-from src.config import FEATURE_STORE, FIGS, METRICS, MODELS, PREDICTIONS
+from src.config import FIGS, METRICS, PREDICTIONS
 from src.inference.predict import build_row, comparables, interval_for, models, predict_all, store
+from src.models.benchmark import validation_winner
 
 st.set_page_config(page_title="Real Estate Price Prediction", layout="wide")
 
@@ -37,41 +39,39 @@ OPTIONAL_DETAILS = [
 ]
 
 
-@st.cache_data
 def bench():
-    b = pd.read_csv(METRICS / "benchmark_test.csv")
-    return b
+    return pd.read_csv(METRICS / "benchmark_test.csv")
 
 
-@st.cache_data
 def flags():
     p = PREDICTIONS / "discrepancy_flags.parquet"
     return pd.read_parquet(p) if p.exists() else None
 
 
-if not any(MODELS.glob("*.joblib")) or not (FEATURE_STORE / "nbhd_profile.parquet").exists():
-    st.error("No trained models or feature store found. Run `python -m src.pipeline` first.")
+try:
+    arts, interval = models()
+    S = store()
+except RuntimeError as exc:
+    st.error(f"{exc} To rebuild everything, run `python -m src.pipeline`.")
     st.stop()
 
-arts, interval = models()
 TREE_MODELS = ["LightGBM", "XGBoost", "CatBoost", "RandomForest", "GradientBoosting", "DecisionTree"]
 
 
 def explain_model(name: str) -> str:
-    """SHAP TreeExplainer needs a tree model; fall back to the best one on the test benchmark."""
+    """SHAP TreeExplainer needs a tree model; use validation to pick the fallback."""
     if name in TREE_MODELS:
         return name
-    t = bench()
-    t = t[(t.split == "test") & t.model.isin([m for m in TREE_MODELS if m in arts])].sort_values("MAE")
-    return t.model.iloc[0] if len(t) else name
+    best = json.loads((METRICS / "best_params.json").read_text())
+    trees = [m for m in TREE_MODELS if m in arts]
+    return validation_winner(best, trees) if trees else name
 
-S = store()
 prof = S["profile"]
-prod = interval["model"] if interval else "LightGBM"
+prod = interval["model"]
 
 st.title("🏠 Real Estate Price Prediction")
-st.caption(f"Hedonic sale-price models built from {len(S['comps']):,} arm's-length sales. "
-           f"Main model: **{prod}** (lowest 2023 validation MAE).")
+st.caption(f"Local reference data include {len(S['comps']):,} screened residential sales. "
+           f"Main model: **{prod}** (lowest January–June 2023 validation MAE among candidate regressors).")
 
 tabs = st.tabs(["Valuation", "Model comparison", "Explanation", "Comparable sales map",
                 "Over / under-valued explorer", "Analyses", "Methodology"])
@@ -105,9 +105,13 @@ with st.sidebar:
         prev_date = st.date_input("Previous sale date", pd.Timestamp("2018-06-01"))
 
 ts = pd.Timestamp(vdate)
-X = build_row(nbhd, ts, bldg, land, yb, beds, rooms, fb, hb, pclass,
-              overrides=overrides,
-              prev_sale_price=prev_price or None, prev_sale_date=pd.Timestamp(prev_date))
+try:
+    X = build_row(nbhd, ts, bldg, land, yb, beds, rooms, fb, hb, pclass,
+                  overrides=overrides, prev_sale_price=prev_price or None,
+                  prev_sale_date=pd.Timestamp(prev_date) if prev_price else None)
+except ValueError as exc:
+    st.sidebar.error(str(exc))
+    st.stop()
 preds = predict_all(X)
 main_pred = preds.set_index("model").loc[prod]
 iv = interval_for(main_pred["pred_log"])
@@ -121,8 +125,8 @@ with tabs[0]:
     row = bt[(bt.model == prod) & (bt.split == "test")]
     if len(row):
         c.metric("Typical error on 2024-25 test sales", f"±{row['MedAPE'].iloc[0]:.1%} (median)")
-    st.caption("The range comes from the 5th-95th percentile of validation-period (2023) residuals for homes "
-               "at a similar predicted price; its coverage on unseen 2024-25 sales is reported in the Methodology tab.")
+    st.caption("The range uses July–December 2023 residuals from the fitted model. The Methodology tab "
+               "shows empirical coverage on 2024–25 test sales.")
     st.subheader("Neighbourhood context")
     nm = S["nbhd_mkt"]; nm = nm[nm.nbhd == nbhd].copy()
     nm["date"] = pd.to_datetime("2014-01-01") + nm["mi"].apply(lambda m: pd.DateOffset(months=int(m)))
@@ -204,13 +208,17 @@ with tabs[4]:
     f = flags()
     if f is None:
         st.info("Run `python -m src.analysis.discrepancy` to generate flags.")
+    elif f.empty:
+        st.info("No test sales are available in the flag explorer.")
     else:
         st.subheader("Test-period sales (2024-25) whose price diverges from the model value")
         st.caption("A sale is flagged when its price is outside the calibrated 90% range. "
                    "'Sold below' often coincides with distressed sales or poor condition not in the data; "
                    "'sold above' with renovations or unrecorded quality.")
         c1, c2 = st.columns(2)
-        which = c1.multiselect("Flag", sorted(f.flag.unique()), default=["sold above model value", "sold below model value"])
+        options = sorted(f.flag.unique())
+        defaults = [f for f in options if f in ("sold above model value", "sold below model value")]
+        which = c1.multiselect("Flag", options, default=defaults or options)
         tw_sel = c2.multiselect("Township code", sorted(f.township_code.unique()))
         g = f[f.flag.isin(which)]
         if tw_sel:
@@ -218,12 +226,17 @@ with tabs[4]:
         st.write(f"{len(g):,} sales ({len(g) / len(f):.1%} of test sales)")
         st.plotly_chart(px.histogram(f, x="gap_pct", color="flag", nbins=120, range_x=[-1, 2],
                                      title="Actual / predicted − 1"), use_container_width=True)
-        gg = g.dropna(subset=["lat"]).sample(min(5000, len(g)), random_state=0)
-        fig = px.scatter_map(gg, lat="lat", lon="lon", color="flag", hover_data=["actual_usd", "pred_usd", "gap_pct"],
-                                zoom=9, height=550)
-        fig.update_layout(map_style="open-street-map")
-        st.plotly_chart(fig, use_container_width=True)
-        st.dataframe(g.drop(columns=["sale_id", "lat", "lon"]).sort_values("gap_pct").head(500), use_container_width=True)
+        if g.empty:
+            st.info("No test sales match these filters.")
+        else:
+            gg = g.dropna(subset=["lat", "lon"])
+            if len(gg):
+                gg = gg.sample(min(5000, len(gg)), random_state=0)
+                fig = px.scatter_map(gg, lat="lat", lon="lon", color="flag",
+                                     hover_data=["actual_usd", "pred_usd", "gap_pct"], zoom=9, height=550)
+                fig.update_layout(map_style="open-street-map")
+                st.plotly_chart(fig, use_container_width=True)
+            st.dataframe(g.drop(columns=["sale_id", "lat", "lon"]).sort_values("gap_pct").head(500), use_container_width=True)
 
 with tabs[5]:
     groups = {"EDA": "eda_", "Ablation": "A_", "Error analysis": "E_",
@@ -239,4 +252,4 @@ with tabs[6]:
     if cov.exists():
         cv = pd.read_csv(cov)
         st.write("**Interval coverage on test sales (target 90%)**")
-        st.dataframe(cv[cv.by != "township"], use_container_width=True)
+        st.dataframe(cv[cv.by != "township_code"], use_container_width=True)

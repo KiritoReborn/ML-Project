@@ -56,7 +56,7 @@ NEEDS = {
     "ablation": ["benchmark"],
     "error_analysis": ["benchmark"],
     "explain": ["benchmark"],
-    "report_figures": ["benchmark"],
+    "report_figures": ["benchmark", "classification", "generalisation"],
     "feature_store": ["features"],
 }
 

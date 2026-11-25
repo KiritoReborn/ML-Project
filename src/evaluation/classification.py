@@ -14,9 +14,9 @@ from sklearn.pipeline import Pipeline
 from sklearn.tree import DecisionTreeClassifier
 from xgboost import XGBClassifier
 
-from src.config import METRICS, MODELS, SEED
+from src.config import METRICS, MODELS, RUN_MANIFEST, SEED, read_manifest
 from src.evaluation.metrics import classification_metrics
-from src.models.data import feature_lists, load
+from src.models.data import TRAIN_SAMPLE, feature_lists, load
 from src.models.preprocessing import preprocessor
 from src.models.zoo import xgb_device
 
@@ -37,7 +37,8 @@ def direct_classifiers() -> dict:
 
 
 def main() -> None:
-    df = load("test")
+    run = read_manifest(RUN_MANIFEST)
+    df = load("test", n_train=20_000 if run["quick"] else TRAIN_SAMPLE)
     feats = feature_lists()
     cols = sum(feats, [])
     fit = df[df["split"].isin(["train", "val"])]
@@ -53,10 +54,10 @@ def main() -> None:
         print(f"{approach:26s} {name:22s} F1={rows[-1]['F1']:.3f} PR-AUC={rows[-1]['PR_AUC']:.3f}")
 
     # saved regression models: positive if predicted price >= threshold
-    for f in sorted(MODELS.glob("*.joblib")):
-        art = joblib.load(f)
+    for name in run["models"]:
+        art = joblib.load(MODELS / f"{name}.joblib")
         p_log = art["pipeline"].predict(te[cols]) + np.log(art["smear"])
-        record(f.stem, "derived_from_regression", p_log, (np.exp(p_log) >= thr).astype(int))
+        record(name, "derived_from_regression", p_log, (np.exp(p_log) >= thr).astype(int))
     for name, (scale, clf) in direct_classifiers().items():
         pipe = Pipeline([("pre", preprocessor(*feats, scale=scale)), ("model", clf)]).fit(fit[cols], ytr)
         proba = pipe.predict_proba(te[cols])[:, 1]

@@ -6,12 +6,16 @@ import numpy as np
 import pandas as pd
 
 from src.config import FEATURE_STORE as STORE
+from src.config import INTERIM, PROCESSED, RAW, STORE_MANIFEST, publish_manifest
 from src.data.build_dataset import join_macro
 from src.features.engineer import CAT_CHARS, _window_stats, base_table
 from src.models.data import feature_lists, registry
 
+STORE_FILES = ["nbhd_profile", "nbhd_market", "town_market", "macro_monthly", "comps"]
+
 
 def main() -> None:
+    STORE_MANIFEST.unlink(missing_ok=True)
     STORE.mkdir(parents=True, exist_ok=True)
     base = base_table(verbose=False)
     base = base[base["sale_year"] >= 2014]
@@ -54,6 +58,9 @@ def main() -> None:
     comps["lat"], comps["lon"] = comps["lat"].round(3), comps["lon"].round(3)  # ~100 m privacy rounding
     comps = comps.drop(columns="pin")
     comps.to_parquet(STORE / "comps.parquet", index=False)
+    publish_manifest(STORE_MANIFEST, [INTERIM / "joined.parquet", PROCESSED / "feature_registry.csv",
+                                      RAW / "macro" / "fred.parquet",
+                                      *(STORE / f"{name}.parquet" for name in STORE_FILES)])
     print(f"profiles {len(prof):,} nbhds; market rows {len(nb):,}; comps {len(comps):,}")
 
 

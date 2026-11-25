@@ -10,13 +10,19 @@ import numpy as np
 import pandas as pd
 
 from src.config import FEATURE_STORE as STORE
-from src.config import MODELS
+from src.config import INTERVAL_MANIFEST, METRICS, MODELS, RUN_MANIFEST, STORE_MANIFEST, read_manifest
 from src.features.engineer import LOOP, haversine_km
+from src.inference.feature_store import STORE_FILES
 from src.models.data import feature_lists
 
 
-@lru_cache(maxsize=1)
 def store():
+    run = read_manifest(STORE_MANIFEST, [STORE / f"{name}.parquet" for name in STORE_FILES])
+    return _store(run["id"])
+
+
+@lru_cache(maxsize=1)
+def _store(run_id):
     return {
         "profile": pd.read_parquet(STORE / "nbhd_profile.parquet").set_index("nbhd"),
         "nbhd_mkt": pd.read_parquet(STORE / "nbhd_market.parquet"),
@@ -26,10 +32,20 @@ def store():
     }
 
 
-@lru_cache(maxsize=1)
 def models():
-    arts = {f.stem: joblib.load(f) for f in sorted(MODELS.glob("*.joblib"))}
-    interval = json.loads((MODELS / "interval.json").read_text()) if (MODELS / "interval.json").exists() else None
+    run = read_manifest(RUN_MANIFEST, [METRICS / "benchmark_test.csv"])
+    band = read_manifest(INTERVAL_MANIFEST, [RUN_MANIFEST, MODELS / "interval.json"])
+    if band["benchmark_id"] != run["id"]:
+        raise RuntimeError("The interval belongs to a different benchmark run. Rerun discrepancy.")
+    return _models(tuple(run["models"]), band["id"], run["production"])
+
+
+@lru_cache(maxsize=1)
+def _models(names, interval_id, production):
+    arts = {name: joblib.load(MODELS / f"{name}.joblib") for name in names}
+    interval = json.loads((MODELS / "interval.json").read_text(encoding="utf-8"))
+    if interval["model"] != production or production not in arts:
+        raise RuntimeError("The production model and interval do not match. Rerun benchmark and discrepancy.")
     return arts, interval
 
 
@@ -46,6 +62,15 @@ def build_row(nbhd: str, valuation_date: pd.Timestamp, bldg_sf: float, land_sf: 
               beds: int, rooms: int, full_baths: int, half_baths: int, prop_class: str,
               overrides: dict | None = None, prev_sale_price: float | None = None,
               prev_sale_date: pd.Timestamp | None = None) -> pd.DataFrame:
+    if (overrides or {}).get("char_yrblt", year_built) > valuation_date.year:
+        raise ValueError("Year built must be on or before the valuation year.")
+    if rooms < 1 or not 0 <= beds <= rooms:
+        raise ValueError("Bedrooms must be between zero and the total number of rooms.")
+    if prev_sale_price is not None or prev_sale_date is not None:
+        if prev_sale_price is None or not np.isfinite(prev_sale_price) or prev_sale_price <= 0:
+            raise ValueError("Previous sale price must be positive.")
+        if pd.isna(prev_sale_date) or (valuation_date - prev_sale_date).days < 30:
+            raise ValueError("Previous sale date must be at least 30 days before the valuation date.")
     s = store()
     prof = s["profile"].loc[nbhd]
     num, cl, ch = feature_lists()
@@ -81,7 +106,7 @@ def build_row(nbhd: str, valuation_date: pd.Timestamp, bldg_sf: float, land_sf: 
     m = macro.loc[macro.index[macro.index <= mi].max()] if (macro.index <= mi).any() else None
     for c in [c for c in macro.columns if c.startswith("macro_")]:
         row[c] = m[c] if m is not None else np.nan
-    if prev_sale_price and prev_sale_date is not None:
+    if prev_sale_price is not None:
         row["prev_logp"] = np.log(prev_sale_price)
         row["months_since_prev_sale"] = (valuation_date - prev_sale_date).days / 30.44
         row["has_prev_sale"] = 1

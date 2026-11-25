@@ -9,13 +9,16 @@ import numpy as np
 import pandas as pd
 import seaborn as sns
 
-from src.config import FIGS, METRICS, PREDICTIONS
+from src.config import FIGS, METRICS, RUN_MANIFEST, read_manifest
+from src.models.benchmark import TEST_PREDICTIONS
+from src.models.data import price_deciles
 
 sns.set_theme(style="whitegrid")
 
 
 def main() -> None:
-    p = pd.read_parquet(PREDICTIONS / "predictions_test.parquet")
+    run = read_manifest(RUN_MANIFEST, [TEST_PREDICTIONS])
+    p = pd.read_parquet(TEST_PREDICTIONS)
     p = p[p["split"] == "test"].copy()
     models = [c.removeprefix("pred_") for c in p.columns if c.startswith("pred_")]
     y = np.exp(p["y"])
@@ -24,7 +27,7 @@ def main() -> None:
         p[f"ape_{m}"] = (pr - y).abs() / y
         p[f"ae_{m}"] = (pr - y).abs()
         p[f"res_{m}"] = p["y"] - p[f"pred_{m}"]  # log residual: + => sold above prediction
-    p["price_decile"] = pd.qcut(y, 10, labels=[f"D{i}" for i in range(1, 11)])
+    p["price_decile"] = price_deciles(y)
     p["price_segment"] = np.select([y >= y.quantile(.99), y >= y.quantile(.95), y <= y.quantile(.05)],
                                    ["top 1% (luxury)", "top 1-5%", "bottom 5%"], "middle 90%")
     p["age_band"] = pd.cut(p["age_at_sale"], [-1, 10, 30, 60, 90, 200], labels=["0-10", "11-30", "31-60", "61-90", "90+"])
@@ -56,10 +59,8 @@ def main() -> None:
         ax.set_title(f"Median absolute % error by {by} (test 2024-25)")
         fig.tight_layout(); fig.savefig(FIGS / f"E_medape_by_{by}.png", dpi=120); plt.close(fig)
 
-    # township map of errors for the best model
-    bench = pd.read_csv(METRICS / "benchmark_test.csv")
-    bench = bench[bench.split == "test"].sort_values("MAE")
-    best = bench.iloc[0]["model"]
+    # Held-out errors for the model selected on validation.
+    best = run["production"]
     tw = p.groupby("township_code").agg(lat=("lat", "median"), lon=("lon", "median"),
                                         medape=(f"ape_{best}", "median"), n=("y", "size"))
     fig, ax = plt.subplots(figsize=(7, 8))

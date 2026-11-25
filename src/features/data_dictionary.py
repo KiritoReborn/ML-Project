@@ -25,7 +25,7 @@ AS_OF = {
     "amenity_distance": "latest year <= sale year, at most 2 years back",
     "temporal": "sale date",
     "market_history": "sales in months m-13..m-2, recorded before the history cut-off",
-    "macro": "value published before the sale month (series-specific lag)",
+    "macro": "series-specific observation lag; latest available revision",
     "census": "ACS vintage = sale year - 2",
 }
 # (pattern, description, unit) - first match wins
@@ -69,12 +69,12 @@ RULES = [
     (r"ppsf", "median price per sq ft over the window", "USD / sq ft"),
     (r"growth", "change in median log price over the window", "log points"),
     (r"^months_since_prev_sale$", "months since this parcel's previous sale", "months"),
-    (r"^nbhd_rel_prev$", "previous sale price relative to the neighbourhood median at the time", "log points"),
+    (r"^nbhd_rel_prev$", "previous log sale price minus neighbourhood median log price in the current valuation window", "log points"),
     (r"^macro_.*_chg(12m|4q)$", "change over the previous 12 months / 4 quarters", "same unit as level"),
     (r"^macro_mortgage", "30-year fixed mortgage rate", "percent"),
     (r"^macro_.*unemp", "Cook County unemployment rate", "percent"),
     (r"^macro_fed", "effective federal funds rate", "percent"),
-    (r"^macro_", "price / consumer index level", "index"),
+    (r"^macro_", "house price index level", "index"),
     (r"^acs_", "census tract statistic", "as published"),
 ]
 
@@ -92,6 +92,10 @@ def main() -> None:
     reg[["description", "unit"]] = [describe(f, g, t) for f, g, t in reg[["feature", "group", "type"]].values]
     reg["source"] = reg["group"].map(SOURCE)
     reg["as_of"] = reg["group"].map(AS_OF)
+    reg.loc[reg["feature"].isin(["prev_logp", "months_since_prev_sale", "has_prev_sale"]), "as_of"] = (
+        "same-parcel sale at least 30 days earlier and within the history cutoff")
+    reg.loc[reg["feature"] == "nbhd_rel_prev", "as_of"] = (
+        "same-parcel prior sale (at least 30 days earlier) and current m-13..m-2 area window; both within history cutoff")
     cols = ["feature", "group", "type", "description", "unit", "source", "as_of",
             "missing_pct", "n_unique", "high_cardinality", "use"]
     reg[cols].to_csv(DOCS / "data_dictionary.csv", index=False)

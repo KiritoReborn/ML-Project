@@ -1,8 +1,8 @@
 """Feature engineering on data/interim/joined.parquet.
 
 Market statistics for a sale in month m use sales from months [m-13, m-2] only, and never sales
-after `history_end`. model_table_val uses history_end = end of 2022 (for validation on 2023);
-model_table_test uses end of 2023 (final models refit on 2015-2023, tested on 2024-25).
+after `history_end`. The tuning table uses the end of 2022 and the final table uses the
+end of June 2023 for refitting, calibration and testing.
 """
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 
 from src.config import CFG, INTERIM, METRICS, PROCESSED
+from src.models.data import VAL_END
 
 LOOP = (41.8818, -87.6278)  # Chicago Loop (city centre)
 
@@ -67,9 +68,14 @@ def location_features(df: pd.DataFrame) -> None:
     for c in ["tax_tif_district_num", "tax_special_service_area_num",
               "econ_qualified_opportunity_zone_num", "econ_enterprise_zone_num",
               "econ_central_business_district_num"]:
-        df[f"in_{c.replace('_num', '')}"] = df[c].notna().astype(int)
-    df["flood_fema_sfha"] = df["env_flood_fema_sfha"].astype(str).str.lower().isin(["true", "1", "1.0"]).astype(int)
-    df["ohare_noise_contour"] = df["env_ohare_noise_contour_no_buffer_bool"].astype(str).str.lower().isin(["true", "1", "1.0"]).astype(int)
+        district = df[c].astype("string").str.strip().str.lower()
+        known = district.notna() & ~district.isin(["", "unknown", "none", "null", "n/a"])
+        df[f"in_{c.removesuffix('_num')}"] = (~district.isin(["0", "0.0"])).where(known).astype(float)
+    binary = dict.fromkeys(["true", "1", "1.0", "t", "yes"], 1.) | dict.fromkeys(
+        ["false", "0", "0.0", "f", "no"], 0.)
+    for source, name in [("env_flood_fema_sfha", "flood_fema_sfha"),
+                         ("env_ohare_noise_contour_no_buffer_bool", "ohare_noise_contour")]:
+        df[name] = df[source].astype("string").str.strip().str.lower().map(binary)
     ft = [c for c in df.columns if c.startswith("prox_") and c.endswith("_dist_ft")]
     df[ft] = df[ft] * 0.0003048
     df.columns = [c.replace("_dist_ft", "_km") if c in ft else c for c in df.columns]
@@ -118,7 +124,7 @@ def market_features(df: pd.DataFrame, history_end: str) -> pd.DataFrame:
     df["mi"] = df["time_index_months"]
     df["logp"] = np.log(df["sale_price"])
     df["ppsf"] = df["sale_price"] / df["char_bldg_sf"]
-    hist = df[df["sale_date"] <= pd.Timestamp(history_end)]
+    hist = df[df["sale_date"].dt.normalize() <= pd.Timestamp(history_end)]
     for key, prefix in [("nbhd", "nbhd"), ("township_code", "town")]:
         stats = _window_stats(hist, key, prefix)
         df = df.merge(stats, on=[key, "mi"], how="left")
@@ -132,7 +138,7 @@ def market_features(df: pd.DataFrame, history_end: str) -> pd.DataFrame:
     m["months_since_prev_sale"] = (m["sale_date"] - m["prev_date"]).dt.days / 30.44
     df = df.merge(m[["sale_id", "prev_logp", "months_since_prev_sale"]], on="sale_id", how="left")
     df["has_prev_sale"] = df["prev_logp"].notna().astype(int)
-    df["nbhd_rel_prev"] = df["prev_logp"] - df["nbhd_med_logp_12m"]  # prior price relative to area then
+    df["nbhd_rel_prev"] = df["prev_logp"] - df["nbhd_med_logp_12m"]  # current valuation window
     return df.drop(columns=["mi", "logp", "ppsf"])
 
 
@@ -187,7 +193,8 @@ def build_registry(df: pd.DataFrame) -> pd.DataFrame:
 
 def base_table(verbose: bool = True) -> pd.DataFrame:
     """Joined data + cleaned values + property/location/temporal features (no market history)."""
-    df = pd.read_parquet(INTERIM / "joined.parquet")
+    df = pd.read_parquet(INTERIM / "joined.parquet").drop(
+        columns=["macro_cpi", "macro_cpi_chg12m"], errors="ignore")
     df["pin_is_multiland"] = df["pin_is_multiland"].astype(str).str.lower().isin(["true", "1", "1.0"]).astype(int)
     report = clean_values(df)
     if verbose:
@@ -203,7 +210,7 @@ def main() -> None:
     PROCESSED.mkdir(parents=True, exist_ok=True)
     df = base_table()
     y = CFG["years"]
-    for name, hist_end in [("val", f"{y['train'][1]}-12-31"), ("test", f"{y['val'][1]}-12-31")]:
+    for name, hist_end in [("val", f"{y['train'][1]}-12-31"), ("test", VAL_END.date().isoformat())]:
         out = market_features(df, hist_end)
         out = out[out["sale_year"] >= y["train"][0]]  # 2014 is history warm-up only
         out.to_parquet(PROCESSED / f"model_table_{name}.parquet", index=False)

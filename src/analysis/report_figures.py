@@ -8,7 +8,8 @@ import matplotlib.pyplot as plt
 import pandas as pd
 import seaborn as sns
 
-from src.config import FIGS, METRICS, REPORTS
+from src.config import FIGS, METRICS, REPORTS, RUN_MANIFEST, read_manifest
+from src.evaluation.generalisation import WALK_YEARS
 
 sns.set_theme(style="whitegrid")
 
@@ -17,13 +18,22 @@ def _save(fig, name):
     fig.tight_layout(); fig.savefig(FIGS / f"B_{name}.png", dpi=130); plt.close(fig)
 
 
+def period_comparison(per):
+    periods = ["train_insample", "val_2023", "test", "drift_2026"]
+    piv = per.pivot_table(index="model", columns="split", values="MedAPE")
+    return piv.reindex(columns=[s for s in periods if s in piv])
+
+
 def main() -> None:
+    run = read_manifest(RUN_MANIFEST, [METRICS / "benchmark_test.csv"])
     md = ["# Results digest\n"]
     b = pd.read_csv(METRICS / "benchmark_test.csv")
     test = b[b.split == "test"].sort_values("MAE")
     cols = ["model", "MAE", "RMSE", "R2", "MedAPE", "within_10pct", "log_RMSE", "log_R2",
             "bottom10_MedAPE", "top5_MedAPE", "top1_MedAPE", "top1_MAE", "fit_s"]
-    md += ["## Test period 2024-2025 (models refit on 2015-2023)\n", test[cols].to_markdown(index=False, floatfmt=",.3f"), ""]
+    md += ["## Test period 2024–2025\n",
+           f"Final fit: {run['fit_rows']:,} rows from sampled 2015–2022 plus January–June 2023.\n",
+           test[cols].to_markdown(index=False, floatfmt=",.3f"), ""]
     nb = test.set_index("model").loc["NbhdMedian", "MAE"]
     beat = test[test.MAE < nb].model.tolist()
     md.append(f"Models beating the neighbourhood-median baseline (MAE ${nb:,.0f}): {', '.join(beat)}\n")
@@ -39,7 +49,7 @@ def main() -> None:
     v = pd.read_csv(METRICS / "benchmark_val.csv").sort_values("MAE").groupby("model").first().reset_index()
     v["split"] = "val_2023"
     per = pd.concat([b[b.split.isin(["train_insample", "test", "drift_2026"])], v])
-    piv = per.pivot_table(index="model", columns="split", values="MedAPE")[["train_insample", "val_2023", "test", "drift_2026"]]
+    piv = period_comparison(per)
     piv = piv.loc[test.model]
     md += ["## MedAPE by period (train in-sample → later periods)\n", piv.to_markdown(floatfmt=".3f"), ""]
     fig, ax = plt.subplots(figsize=(13, 5)); (piv * 100).plot.bar(ax=ax)
@@ -68,11 +78,15 @@ def main() -> None:
     p = METRICS / "walkforward.csv"
     if p.exists():
         w = pd.read_csv(p)
-        fig, ax = plt.subplots(1, 2, figsize=(14, 4.5))
-        sns.lineplot(data=w, x="test_year", y="MedAPE", hue="model", marker="o", ax=ax[0]); ax[0].set_title("Walk-forward MedAPE")
-        sns.lineplot(data=w, x="test_year", y="MAE", hue="model", marker="o", ax=ax[1]); ax[1].set_title("Walk-forward MAE ($)")
-        _save(fig, "walkforward")
-        md += ["## Walk-forward (train 2015..Y-1 → test Y)\n", w.pivot(index="test_year", columns="model", values="MedAPE").to_markdown(floatfmt=".3f"), ""]
+        w = w[w["test_year"].isin(WALK_YEARS)]
+        if len(w):
+            fig, ax = plt.subplots(1, 2, figsize=(14, 4.5))
+            for a, metric in zip(ax, ["MedAPE", "MAE"]):
+                sns.lineplot(data=w, x="test_year", y=metric, hue="model", marker="o", ax=a)
+                a.set_title(f"Development walk-forward {metric}")
+            _save(fig, "walkforward")
+            md += ["## Development walk-forward (fit on earlier years, score on year Y)\n",
+                   w.pivot(index="test_year", columns="model", values="MedAPE").to_markdown(floatfmt=".3f"), ""]
 
     p = METRICS / "spatial_cv.csv"
     if p.exists():
