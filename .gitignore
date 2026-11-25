@@ -1,0 +1,21 @@
+# environment
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ipynb_checkpoints/
+catboost_info/
+.env
+.claude/settings.local.json
+
+# datasets (~2 GB, rebuilt with scripts/run_all.ps1)
+data/raw/
+data/interim/
+data/processed/*.parquet
+data/manifests/log_*.txt
+
+# large regenerable artifacts
+artifacts/models/
+artifacts/feature_store/
+*.joblib
+*.parquet

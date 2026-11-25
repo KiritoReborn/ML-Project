@@ -1,0 +1,140 @@
+feature,group,type,description,unit,source,as_of,missing_pct,n_unique,high_cardinality,use
+char_yrblt,building,numeric,year built,year,Assessor residential characteristics (x54s-btds),tax year = sale year (fallback: year before),0.0,176,False,True
+age_at_sale,building,numeric,building age at sale,years,Assessor residential characteristics (x54s-btds),tax year = sale year (fallback: year before),0.0,178,False,True
+age_sq,building,numeric,age squared,years^2,Assessor residential characteristics (x54s-btds),tax year = sale year (fallback: year before),0.0,178,False,True
+char_bldg_sf,building,numeric,building living area,sq ft,Assessor residential characteristics (x54s-btds),tax year = sale year (fallback: year before),0.03,7197,False,True
+log_bldg_sf,building,numeric,log of area,log sq ft,Assessor residential characteristics (x54s-btds),tax year = sale year (fallback: year before),0.03,7197,False,True
+char_land_sf,building,numeric,land area,sq ft,Assessor residential characteristics (x54s-btds),tax year = sale year (fallback: year before),0.01,21611,False,True
+log_land_sf,building,numeric,log of area,log sq ft,Assessor residential characteristics (x54s-btds),tax year = sale year (fallback: year before),0.01,21611,False,True
+char_beds,building,numeric,count of beds / rooms / full baths / half baths / fireplaces,count,Assessor residential characteristics (x54s-btds),tax year = sale year (fallback: year before),0.05,20,False,True
+char_rooms,building,numeric,count of beds / rooms / full baths / half baths / fireplaces,count,Assessor residential characteristics (x54s-btds),tax year = sale year (fallback: year before),0.05,39,False,True
+char_fbath,building,numeric,count of beds / rooms / full baths / half baths / fireplaces,count,Assessor residential characteristics (x54s-btds),tax year = sale year (fallback: year before),0.04,14,False,True
+char_hbath,building,numeric,count of beds / rooms / full baths / half baths / fireplaces,count,Assessor residential characteristics (x54s-btds),tax year = sale year (fallback: year before),0.05,11,False,True
+baths_total,building,numeric,full baths + 0.5 x half baths,count,Assessor residential characteristics (x54s-btds),tax year = sale year (fallback: year before),0.04,30,False,True
+char_frpl,building,numeric,count of beds / rooms / full baths / half baths / fireplaces,count,Assessor residential characteristics (x54s-btds),tax year = sale year (fallback: year before),0.13,14,False,True
+char_ncu,building,numeric,number of commercial units,count,Assessor residential characteristics (x54s-btds),tax year = sale year (fallback: year before),0.19,6,False,True
+n_cards,building,numeric,number of building cards on the parcel,count,Assessor residential characteristics (x54s-btds),tax year = sale year (fallback: year before),0.0,17,False,True
+bldg_to_land_ratio,building,numeric,building area / land area,ratio,Assessor residential characteristics (x54s-btds),tax year = sale year (fallback: year before),0.03,196976,False,True
+sqft_per_room,building,numeric,building area per room,sq ft,Assessor residential characteristics (x54s-btds),tax year = sale year (fallback: year before),0.05,20756,False,True
+beds_per_room,building,numeric,ratio of the two counts,ratio,Assessor residential characteristics (x54s-btds),tax year = sale year (fallback: year before),0.06,195,False,True
+baths_per_bed,building,numeric,ratio of the two counts,ratio,Assessor residential characteristics (x54s-btds),tax year = sale year (fallback: year before),0.05,154,False,True
+is_multifamily,building,numeric,indicator,0/1,Assessor residential characteristics (x54s-btds),tax year = sale year (fallback: year before),0.0,2,False,True
+pin_is_multiland,building,numeric,indicator,0/1,Assessor residential characteristics (x54s-btds),tax year = sale year (fallback: year before),0.0,2,False,True
+miss_char_bldg_sf,building,numeric,1 if the underlying characteristic was missing or implausible,0/1,Assessor residential characteristics (x54s-btds),tax year = sale year (fallback: year before),0.0,2,False,True
+miss_char_yrblt,building,numeric,1 if the underlying characteristic was missing or implausible,0/1,Assessor residential characteristics (x54s-btds),tax year = sale year (fallback: year before),0.0,2,False,True
+miss_char_beds,building,numeric,1 if the underlying characteristic was missing or implausible,0/1,Assessor residential characteristics (x54s-btds),tax year = sale year (fallback: year before),0.0,2,False,True
+miss_char_land_sf,building,numeric,1 if the underlying characteristic was missing or implausible,0/1,Assessor residential characteristics (x54s-btds),tax year = sale year (fallback: year before),0.0,2,False,True
+class,building,categorical,"assessor property class (202-212, 234, 278, 295)",category,Assessor residential characteristics (x54s-btds),tax year = sale year (fallback: year before),0.0,14,False,True
+char_type_resd,building,categorical,assessor characteristic code,category,Assessor residential characteristics (x54s-btds),tax year = sale year (fallback: year before),0.01,5,False,True
+char_cnst_qlty,building,categorical,assessor characteristic code,category,Assessor residential characteristics (x54s-btds),tax year = sale year (fallback: year before),0.0,3,False,True
+char_apts,building,categorical,assessor characteristic code,category,Assessor residential characteristics (x54s-btds),tax year = sale year (fallback: year before),85.63,5,False,True
+char_attic_fnsh,building,categorical,assessor characteristic code,category,Assessor residential characteristics (x54s-btds),tax year = sale year (fallback: year before),86.92,2,False,True
+char_gar1_att,building,categorical,assessor characteristic code,category,Assessor residential characteristics (x54s-btds),tax year = sale year (fallback: year before),0.04,2,False,True
+char_gar1_area,building,categorical,assessor characteristic code,category,Assessor residential characteristics (x54s-btds),tax year = sale year (fallback: year before),0.04,2,False,True
+char_gar1_size,building,categorical,assessor characteristic code,category,Assessor residential characteristics (x54s-btds),tax year = sale year (fallback: year before),0.01,8,False,True
+char_gar1_cnst,building,categorical,assessor characteristic code,category,Assessor residential characteristics (x54s-btds),tax year = sale year (fallback: year before),16.09,4,False,True
+char_attic_type,building,categorical,assessor characteristic code,category,Assessor residential characteristics (x54s-btds),tax year = sale year (fallback: year before),67.85,2,False,True
+char_bsmt,building,categorical,assessor characteristic code,category,Assessor residential characteristics (x54s-btds),tax year = sale year (fallback: year before),0.02,4,False,True
+char_ext_wall,building,categorical,assessor characteristic code,category,Assessor residential characteristics (x54s-btds),tax year = sale year (fallback: year before),0.01,4,False,True
+char_heat,building,categorical,assessor characteristic code,category,Assessor residential characteristics (x54s-btds),tax year = sale year (fallback: year before),0.28,3,False,True
+char_repair_cnd,building,categorical,assessor characteristic code,category,Assessor residential characteristics (x54s-btds),tax year = sale year (fallback: year before),0.01,3,False,True
+char_bsmt_fin,building,categorical,assessor characteristic code,category,Assessor residential characteristics (x54s-btds),tax year = sale year (fallback: year before),0.03,3,False,True
+char_roof_cnst,building,categorical,assessor characteristic code,category,Assessor residential characteristics (x54s-btds),tax year = sale year (fallback: year before),0.01,6,False,True
+char_use,building,categorical,assessor characteristic code,category,Assessor residential characteristics (x54s-btds),tax year = sale year (fallback: year before),0.01,2,False,True
+char_site,building,categorical,assessor characteristic code,category,Assessor residential characteristics (x54s-btds),tax year = sale year (fallback: year before),0.01,3,False,True
+char_porch,building,categorical,assessor characteristic code,category,Assessor residential characteristics (x54s-btds),tax year = sale year (fallback: year before),82.39,2,False,True
+char_air,building,categorical,assessor characteristic code,category,Assessor residential characteristics (x54s-btds),tax year = sale year (fallback: year before),0.01,2,False,True
+char_tp_plan,building,categorical,assessor characteristic code,category,Assessor residential characteristics (x54s-btds),tax year = sale year (fallback: year before),27.39,2,False,True
+cdu,building,categorical,category,category,Assessor residential characteristics (x54s-btds),tax year = sale year (fallback: year before),0.19,5,False,True
+lat,location,numeric,parcel centroid,degrees (WGS84),Assessor parcel universe (nj4t-kc8j),tax year = sale year (fallback: year before),12.53,298392,False,True
+lon,location,numeric,parcel centroid,degrees (WGS84),Assessor parcel universe (nj4t-kc8j),tax year = sale year (fallback: year before),12.53,298394,False,True
+dist_loop_km,location,numeric,great-circle distance to the Chicago Loop,km,Assessor parcel universe (nj4t-kc8j),tax year = sale year (fallback: year before),12.53,298422,False,True
+bearing_loop,location,numeric,bearing from the Loop,degrees,Assessor parcel universe (nj4t-kc8j),tax year = sale year (fallback: year before),12.53,298422,False,True
+in_chicago,location,numeric,indicator,0/1,Assessor parcel universe (nj4t-kc8j),tax year = sale year (fallback: year before),0.0,2,False,True
+township_code,location,categorical,category,category,Assessor parcel universe (nj4t-kc8j),tax year = sale year (fallback: year before),0.0,38,False,True
+cook_municipality_name,location,categorical,category,category,Assessor parcel universe (nj4t-kc8j),tax year = sale year (fallback: year before),12.54,130,True,True
+zip_code,location,categorical,category,category,Assessor parcel universe (nj4t-kc8j),tax year = sale year (fallback: year before),12.82,173,True,True
+nbhd,location,categorical,category,category,Assessor parcel universe (nj4t-kc8j),tax year = sale year (fallback: year before),0.0,848,True,True
+school_elementary_district_name,location,categorical,category,category,Assessor parcel universe (nj4t-kc8j),tax year = sale year (fallback: year before),16.01,474,True,True
+school_secondary_district_name,location,categorical,category,category,Assessor parcel universe (nj4t-kc8j),tax year = sale year (fallback: year before),16.01,81,True,True
+flood_fema_sfha,location,numeric,indicator,0/1,Assessor parcel universe (nj4t-kc8j),tax year = sale year (fallback: year before),0.0,1,False,False
+env_flood_fs_factor,location,numeric,First Street flood factor,1-10,Assessor parcel universe (nj4t-kc8j),tax year = sale year (fallback: year before),61.59,10,False,True
+env_airport_noise_dnl,location,numeric,airport noise level,dB DNL,Assessor parcel universe (nj4t-kc8j),tax year = sale year (fallback: year before),12.53,142653,False,True
+ohare_noise_contour,location,numeric,indicator,0/1,Assessor parcel universe (nj4t-kc8j),tax year = sale year (fallback: year before),0.0,2,False,True
+access_cmap_walk_nta_score,location,numeric,CMAP walkability score,score,Assessor parcel universe (nj4t-kc8j),tax year = sale year (fallback: year before),35.95,292,False,True
+access_cmap_walk_total_score,location,numeric,CMAP walkability score,score,Assessor parcel universe (nj4t-kc8j),tax year = sale year (fallback: year before),35.95,308,False,True
+in_tax_tif_district,location,numeric,indicator,0/1,Assessor parcel universe (nj4t-kc8j),tax year = sale year (fallback: year before),0.0,2,False,True
+in_tax_special_service_area,location,numeric,indicator,0/1,Assessor parcel universe (nj4t-kc8j),tax year = sale year (fallback: year before),0.0,2,False,True
+in_econ_qualified_opportunity_zone,location,numeric,indicator,0/1,Assessor parcel universe (nj4t-kc8j),tax year = sale year (fallback: year before),0.0,2,False,True
+in_econ_enterprise_zone,location,numeric,indicator,0/1,Assessor parcel universe (nj4t-kc8j),tax year = sale year (fallback: year before),0.0,1,False,False
+in_econ_central_business_district,location,numeric,indicator,0/1,Assessor parcel universe (nj4t-kc8j),tax year = sale year (fallback: year before),0.0,2,False,True
+prox_airport_dnl_total,amenity_distance,numeric,airport noise level,dB DNL,Assessor parcel proximity (ydue-e5u3),"latest year <= sale year, at most 2 years back",25.75,208525,False,True
+prox_lake_michigan_km,amenity_distance,numeric,distance to nearest amenity,km,Assessor parcel proximity (ydue-e5u3),"latest year <= sale year, at most 2 years back",25.75,257728,False,True
+prox_nearest_bike_trail_km,amenity_distance,numeric,distance to nearest amenity,km,Assessor parcel proximity (ydue-e5u3),"latest year <= sale year, at most 2 years back",100.0,0,False,False
+prox_nearest_cemetery_km,amenity_distance,numeric,distance to nearest amenity,km,Assessor parcel proximity (ydue-e5u3),"latest year <= sale year, at most 2 years back",100.0,0,False,False
+prox_nearest_cta_route_km,amenity_distance,numeric,distance to nearest amenity,km,Assessor parcel proximity (ydue-e5u3),"latest year <= sale year, at most 2 years back",25.75,257410,False,True
+prox_nearest_cta_stop_km,amenity_distance,numeric,distance to nearest amenity,km,Assessor parcel proximity (ydue-e5u3),"latest year <= sale year, at most 2 years back",25.75,257432,False,True
+prox_nearest_golf_course_km,amenity_distance,numeric,distance to nearest amenity,km,Assessor parcel proximity (ydue-e5u3),"latest year <= sale year, at most 2 years back",100.0,0,False,False
+prox_nearest_hospital_km,amenity_distance,numeric,distance to nearest amenity,km,Assessor parcel proximity (ydue-e5u3),"latest year <= sale year, at most 2 years back",100.0,0,False,False
+prox_nearest_major_road_km,amenity_distance,numeric,distance to nearest amenity,km,Assessor parcel proximity (ydue-e5u3),"latest year <= sale year, at most 2 years back",25.75,258689,False,True
+prox_nearest_metra_route_km,amenity_distance,numeric,distance to nearest amenity,km,Assessor parcel proximity (ydue-e5u3),"latest year <= sale year, at most 2 years back",25.75,257404,False,True
+prox_nearest_metra_stop_km,amenity_distance,numeric,distance to nearest amenity,km,Assessor parcel proximity (ydue-e5u3),"latest year <= sale year, at most 2 years back",25.75,257433,False,True
+prox_nearest_neighbor_1_km,amenity_distance,numeric,distance to nearest amenity,km,Assessor parcel proximity (ydue-e5u3),"latest year <= sale year, at most 2 years back",25.75,250206,False,True
+prox_nearest_neighbor_2_km,amenity_distance,numeric,distance to nearest amenity,km,Assessor parcel proximity (ydue-e5u3),"latest year <= sale year, at most 2 years back",25.75,252233,False,True
+prox_nearest_neighbor_3_km,amenity_distance,numeric,distance to nearest amenity,km,Assessor parcel proximity (ydue-e5u3),"latest year <= sale year, at most 2 years back",25.75,251183,False,True
+prox_nearest_new_construction_km,amenity_distance,numeric,distance to nearest amenity,km,Assessor parcel proximity (ydue-e5u3),"latest year <= sale year, at most 2 years back",25.75,257452,False,True
+prox_nearest_park_km,amenity_distance,numeric,distance to nearest amenity,km,Assessor parcel proximity (ydue-e5u3),"latest year <= sale year, at most 2 years back",100.0,0,False,False
+prox_nearest_railroad_km,amenity_distance,numeric,distance to nearest amenity,km,Assessor parcel proximity (ydue-e5u3),"latest year <= sale year, at most 2 years back",100.0,0,False,False
+prox_nearest_road_arterial_daily_traffic,amenity_distance,numeric,average daily traffic on the nearest road,vehicles/day,Assessor parcel proximity (ydue-e5u3),"latest year <= sale year, at most 2 years back",25.91,596,False,True
+prox_nearest_road_arterial_km,amenity_distance,numeric,distance to nearest amenity,km,Assessor parcel proximity (ydue-e5u3),"latest year <= sale year, at most 2 years back",25.75,257443,False,True
+prox_nearest_road_collector_km,amenity_distance,numeric,distance to nearest amenity,km,Assessor parcel proximity (ydue-e5u3),"latest year <= sale year, at most 2 years back",25.75,257448,False,True
+prox_nearest_road_highway_daily_traffic,amenity_distance,numeric,average daily traffic on the nearest road,vehicles/day,Assessor parcel proximity (ydue-e5u3),"latest year <= sale year, at most 2 years back",30.79,903,False,True
+prox_nearest_road_highway_km,amenity_distance,numeric,distance to nearest amenity,km,Assessor parcel proximity (ydue-e5u3),"latest year <= sale year, at most 2 years back",25.75,257503,False,True
+prox_nearest_secondary_road_km,amenity_distance,numeric,distance to nearest amenity,km,Assessor parcel proximity (ydue-e5u3),"latest year <= sale year, at most 2 years back",25.75,258288,False,True
+prox_nearest_stadium_km,amenity_distance,numeric,distance to nearest amenity,km,Assessor parcel proximity (ydue-e5u3),"latest year <= sale year, at most 2 years back",25.75,257435,False,True
+prox_nearest_university_km,amenity_distance,numeric,distance to nearest amenity,km,Assessor parcel proximity (ydue-e5u3),"latest year <= sale year, at most 2 years back",100.0,0,False,False
+prox_nearest_vacant_land_km,amenity_distance,numeric,distance to nearest amenity,km,Assessor parcel proximity (ydue-e5u3),"latest year <= sale year, at most 2 years back",25.75,257494,False,True
+prox_nearest_water_km,amenity_distance,numeric,distance to nearest amenity,km,Assessor parcel proximity (ydue-e5u3),"latest year <= sale year, at most 2 years back",25.75,257435,False,True
+prox_num_bus_stop_in_half_mile,amenity_distance,numeric,count within half a mile,count,Assessor parcel proximity (ydue-e5u3),"latest year <= sale year, at most 2 years back",25.75,135,False,True
+prox_num_foreclosure_in_half_mile_past_5_years,amenity_distance,numeric,count within half a mile,count,Assessor parcel proximity (ydue-e5u3),"latest year <= sale year, at most 2 years back",25.75,335,False,True
+prox_num_foreclosure_per_1000_pin_past_5_years,amenity_distance,numeric,"foreclosures per 1,000 parcels within half a mile, past 5 years",rate,Assessor parcel proximity (ydue-e5u3),"latest year <= sale year, at most 2 years back",25.75,13806,False,True
+prox_num_pin_in_half_mile,amenity_distance,numeric,count within half a mile,count,Assessor parcel proximity (ydue-e5u3),"latest year <= sale year, at most 2 years back",25.75,4184,False,True
+prox_num_school_in_half_mile,amenity_distance,numeric,count within half a mile,count,Assessor parcel proximity (ydue-e5u3),"latest year <= sale year, at most 2 years back",100.0,0,False,False
+sale_year,temporal,numeric,calendar year of sale,year,sale date,sale date,0.0,8,False,True
+sale_month,temporal,numeric,month / quarter of sale,1-12 / 1-4,sale date,sale date,0.0,12,False,True
+sale_quarter,temporal,numeric,month / quarter of sale,1-12 / 1-4,sale date,sale date,0.0,4,False,True
+month_sin,temporal,numeric,cyclical month encoding,-1..1,sale date,sale date,0.0,11,False,True
+month_cos,temporal,numeric,cyclical month encoding,-1..1,sale date,sale date,0.0,11,False,True
+time_index_months,temporal,numeric,months since Jan 2015,months,sale date,sale date,0.0,96,False,True
+nbhd_growth_6m,market_history,numeric,change in median log price over the window,log points,"Assessor parcel sales (wvhk-k5uv), prior sales only","sales in months m-13..m-2, recorded before the history cut-off",0.24,53804,False,True
+nbhd_iqr_logp_12m,market_history,numeric,log sale price statistic over the window,log USD,"Assessor parcel sales (wvhk-k5uv), prior sales only","sales in months m-13..m-2, recorded before the history cut-off",0.02,55275,False,True
+nbhd_mean_logp_12m,market_history,numeric,log sale price statistic over the window,log USD,"Assessor parcel sales (wvhk-k5uv), prior sales only","sales in months m-13..m-2, recorded before the history cut-off",0.02,63206,False,True
+nbhd_med_logp_12m,market_history,numeric,log sale price statistic over the window,log USD,"Assessor parcel sales (wvhk-k5uv), prior sales only","sales in months m-13..m-2, recorded before the history cut-off",0.02,16468,False,True
+nbhd_med_logp_6m,market_history,numeric,log sale price statistic over the window,log USD,"Assessor parcel sales (wvhk-k5uv), prior sales only","sales in months m-13..m-2, recorded before the history cut-off",0.13,19603,False,True
+nbhd_med_ppsf_12m,market_history,numeric,median price per sq ft over the window,USD / sq ft,"Assessor parcel sales (wvhk-k5uv), prior sales only","sales in months m-13..m-2, recorded before the history cut-off",0.02,46632,False,True
+nbhd_n_12m,market_history,numeric,number of prior sales in the window,count,"Assessor parcel sales (wvhk-k5uv), prior sales only","sales in months m-13..m-2, recorded before the history cut-off",0.02,576,False,True
+nbhd_n_3m,market_history,numeric,number of prior sales in the window,count,"Assessor parcel sales (wvhk-k5uv), prior sales only","sales in months m-13..m-2, recorded before the history cut-off",0.02,185,False,True
+nbhd_rel_prev,market_history,numeric,previous sale price relative to the neighbourhood median at the time,log points,"Assessor parcel sales (wvhk-k5uv), prior sales only","sales in months m-13..m-2, recorded before the history cut-off",76.35,64373,False,True
+town_growth_6m,market_history,numeric,change in median log price over the window,log points,"Assessor parcel sales (wvhk-k5uv), prior sales only","sales in months m-13..m-2, recorded before the history cut-off",0.0,3160,False,True
+town_iqr_logp_12m,market_history,numeric,log sale price statistic over the window,log USD,"Assessor parcel sales (wvhk-k5uv), prior sales only","sales in months m-13..m-2, recorded before the history cut-off",0.0,3241,False,True
+town_mean_logp_12m,market_history,numeric,log sale price statistic over the window,log USD,"Assessor parcel sales (wvhk-k5uv), prior sales only","sales in months m-13..m-2, recorded before the history cut-off",0.0,3648,False,True
+town_med_logp_12m,market_history,numeric,log sale price statistic over the window,log USD,"Assessor parcel sales (wvhk-k5uv), prior sales only","sales in months m-13..m-2, recorded before the history cut-off",0.0,1443,False,True
+town_med_logp_6m,market_history,numeric,log sale price statistic over the window,log USD,"Assessor parcel sales (wvhk-k5uv), prior sales only","sales in months m-13..m-2, recorded before the history cut-off",0.0,1646,False,True
+town_med_ppsf_12m,market_history,numeric,median price per sq ft over the window,USD / sq ft,"Assessor parcel sales (wvhk-k5uv), prior sales only","sales in months m-13..m-2, recorded before the history cut-off",0.0,3409,False,True
+town_n_12m,market_history,numeric,number of prior sales in the window,count,"Assessor parcel sales (wvhk-k5uv), prior sales only","sales in months m-13..m-2, recorded before the history cut-off",0.0,1765,False,True
+town_n_3m,market_history,numeric,number of prior sales in the window,count,"Assessor parcel sales (wvhk-k5uv), prior sales only","sales in months m-13..m-2, recorded before the history cut-off",0.0,854,False,True
+prev_logp,market_history,numeric,log price of this parcel's previous sale (>= 30 days earlier),log USD,"Assessor parcel sales (wvhk-k5uv), prior sales only","sales in months m-13..m-2, recorded before the history cut-off",76.35,10306,False,True
+months_since_prev_sale,market_history,numeric,months since this parcel's previous sale,months,"Assessor parcel sales (wvhk-k5uv), prior sales only","sales in months m-13..m-2, recorded before the history cut-off",76.35,3119,False,True
+has_prev_sale,market_history,numeric,indicator,0/1,"Assessor parcel sales (wvhk-k5uv), prior sales only","sales in months m-13..m-2, recorded before the history cut-off",0.0,2,False,True
+macro_caseshiller_chi,macro,numeric,price / consumer index level,index,FRED,value published before the sale month (series-specific lag),0.0,96,False,True
+macro_caseshiller_chi_chg12m,macro,numeric,change over the previous 12 months / 4 quarters,same unit as level,FRED,value published before the sale month (series-specific lag),0.0,96,False,True
+macro_cpi,macro,numeric,price / consumer index level,index,FRED,value published before the sale month (series-specific lag),0.0,95,False,True
+macro_cpi_chg12m,macro,numeric,change over the previous 12 months / 4 quarters,same unit as level,FRED,value published before the sale month (series-specific lag),0.0,96,False,True
+macro_fedfunds,macro,numeric,effective federal funds rate,percent,FRED,value published before the sale month (series-specific lag),0.0,58,False,True
+macro_fedfunds_chg12m,macro,numeric,change over the previous 12 months / 4 quarters,same unit as level,FRED,value published before the sale month (series-specific lag),0.0,67,False,True
+macro_fhfa_hpi,macro,numeric,price / consumer index level,index,FRED,value published before the sale month (series-specific lag),0.0,33,False,True
+macro_fhfa_hpi_chg4q,macro,numeric,change over the previous 12 months / 4 quarters,same unit as level,FRED,value published before the sale month (series-specific lag),0.0,32,False,True
+macro_mortgage30,macro,numeric,30-year fixed mortgage rate,percent,FRED,value published before the sale month (series-specific lag),0.0,94,False,True
+macro_mortgage30_chg12m,macro,numeric,change over the previous 12 months / 4 quarters,same unit as level,FRED,value published before the sale month (series-specific lag),0.0,96,False,True
+macro_unemp_cook,macro,numeric,Cook County unemployment rate,percent,FRED,value published before the sale month (series-specific lag),0.0,49,False,True
+macro_unemp_cook_chg12m,macro,numeric,change over the previous 12 months / 4 quarters,same unit as level,FRED,value published before the sale month (series-specific lag),0.0,66,False,True

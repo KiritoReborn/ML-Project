@@ -1,0 +1,18 @@
+# Central project configuration
+seed: 42
+socrata_base: https://datacatalog.cookcountyil.gov/resource
+datasets:
+  sales: wvhk-k5uv
+  chars: x54s-btds
+  universe: nj4t-kc8j
+  proximity: ydue-e5u3
+# Residential single-family / small multi-family classes (Cook County Assessor class codes)
+res_classes: ['202','203','204','205','206','207','208','209','210','211','212','234','278','295']
+years:
+  download_min: 2014      # 2014 kept as warm-up history for "prior sales" features
+  download_max: 2026
+  train: [2015, 2022]
+  val: [2023, 2023]
+  test: [2024, 2025]
+  drift: [2026, 2026]     # partial year, extra out-of-time check only
+min_price: 10000

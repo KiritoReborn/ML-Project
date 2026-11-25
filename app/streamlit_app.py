@@ -1,0 +1,216 @@
+"""Streamlit UI.  Run from the project root: streamlit run app/streamlit_app.py
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+import numpy as np
+import pandas as pd
+import plotly.express as px
+import streamlit as st
+
+from src.config import FEATURE_STORE, FIGS, METRICS, MODELS, PREDICTIONS
+from src.inference.predict import build_row, comparables, interval_for, models, predict_all, store
+
+st.set_page_config(page_title="Cook County Home Valuation", layout="wide")
+
+CLASS_LABELS = {"202": "202 · 1-story, < 1,000 sqft", "203": "203 · 1-story, 1,000-1,800 sqft",
+                "204": "204 · 1-story, > 1,800 sqft", "205": "205 · 2+ story, > 62 yrs, < 2,200 sqft",
+                "206": "206 · 2+ story, > 62 yrs, 2,201-4,999 sqft", "207": "207 · 2+ story, ≤ 62 yrs, < 2,000 sqft",
+                "208": "208 · 2+ story, ≤ 62 yrs, 3,801-4,999 sqft", "209": "209 · 2+ story, any age, ≥ 5,000 sqft",
+                "210": "210 · townhouse / row house", "211": "211 · apartment building 2-6 units",
+                "212": "212 · mixed-use ≤ 6 units", "234": "234 · split level", "278": "278 · 2+ story, ≤ 62 yrs, 2,001-3,800 sqft",
+                "295": "295 · individually-owned townhome"}
+
+
+@st.cache_data
+def bench():
+    b = pd.read_csv(METRICS / "benchmark_test.csv")
+    return b
+
+
+@st.cache_data
+def flags():
+    p = PREDICTIONS / "discrepancy_flags.parquet"
+    return pd.read_parquet(p) if p.exists() else None
+
+
+if not any(MODELS.glob("*.joblib")) or not (FEATURE_STORE / "nbhd_profile.parquet").exists():
+    st.error("No trained models or feature store found. Run `python -m src.pipeline` first.")
+    st.stop()
+
+arts, interval = models()
+S = store()
+prof = S["profile"]
+prod = interval["model"] if interval else "LightGBM"
+
+st.title("🏠 Cook County Residential Valuation")
+st.caption(f"Hedonic sale-price model trained on {len(S['comps']):,} official Cook County Assessor arm's-length "
+           f"sales (2014-2026). Production model: **{prod}** (selected on 2023 validation MAE).")
+
+tabs = st.tabs(["Valuation", "Model comparison", "Explanation", "Comparable sales map",
+                "Over / under-valued explorer", "Analyses", "Methodology"])
+
+with st.sidebar:
+    st.header("Property details")
+    towns = sorted(prof["township_name"].dropna().unique())
+    town = st.selectbox("Township", towns)
+    nb_opts = prof[prof["township_name"] == town].sort_values("n_recent_sales", ascending=False)
+    nbhd = st.selectbox("Assessor neighbourhood", nb_opts.index.tolist(),
+                        format_func=lambda n: f"{n} · {prof.loc[n, 'municipality']} · median ${prof.loc[n, 'median_price_recent']:,.0f}")
+    pclass = st.selectbox("Property class", list(CLASS_LABELS), index=1, format_func=CLASS_LABELS.get)
+    c1, c2 = st.columns(2)
+    bldg = c1.number_input("Building area (sqft)", 400, 15000, 1400, 50)
+    land = c2.number_input("Land area (sqft)", 600, 200000, 4500, 100)
+    yb = c1.number_input("Year built", 1850, 2026, 1955)
+    rooms = c2.number_input("Total rooms", 2, 30, 6)
+    beds = c1.number_input("Bedrooms", 0, 15, 3)
+    fb = c2.number_input("Full baths", 0, 10, 1)
+    hb = c1.number_input("Half baths", 0, 5, 1)
+    vdate = c2.date_input("Valuation date", pd.Timestamp("2025-06-01"),
+                          min_value=pd.Timestamp("2016-01-01"), max_value=pd.Timestamp("2026-12-31"))
+    with st.expander("More building details (optional)"):
+        air = st.selectbox("Air conditioning", ["Central A/C", "No Central A/C"])
+        bsmt = st.selectbox("Basement", ["Full", "Partial", "Slab", "Crawl"])
+        gar = st.selectbox("Garage", ["1 cars", "1.5 cars", "2 cars", "2.5 cars", "3 cars", "None"], index=2)
+        qual = st.selectbox("Construction quality", ["Average", "Above Average", "Below Average"])
+        prev_price = st.number_input("Previous sale price of this home ($, 0 = unknown)", 0, 20_000_000, 0, 5000)
+        prev_date = st.date_input("Previous sale date", pd.Timestamp("2018-06-01"))
+
+ts = pd.Timestamp(vdate)
+X = build_row(nbhd, ts, bldg, land, yb, beds, rooms, fb, hb, pclass,
+              overrides={"char_air": air, "char_bsmt": bsmt, "char_gar1_size": gar, "char_cnst_qlty": qual},
+              prev_sale_price=prev_price or None, prev_sale_date=pd.Timestamp(prev_date))
+preds = predict_all(X)
+main_pred = preds.set_index("model").loc[prod]
+iv = interval_for(main_pred["pred_log"])
+
+with tabs[0]:
+    a, b, c = st.columns(3)
+    a.metric("Estimated sale price", f"${main_pred['pred_usd']:,.0f}")
+    if iv:
+        b.metric("90% range (calibrated)", f"${iv[0]:,.0f} – ${iv[1]:,.0f}")
+    bt = bench()
+    row = bt[(bt.model == prod) & (bt.split == "test")]
+    if len(row):
+        c.metric("Typical error on 2024-25 test sales", f"±{row['MedAPE'].iloc[0]:.1%} (median)")
+    st.caption("The range comes from the 5th-95th percentile of validation-period (2023) residuals for homes "
+               "at a similar predicted price; its coverage on unseen 2024-25 sales is reported in the Methodology tab.")
+    st.subheader("Neighbourhood context")
+    nm = S["nbhd_mkt"]; nm = nm[nm.nbhd == nbhd].copy()
+    nm["date"] = pd.to_datetime("2014-01-01") + nm["mi"].apply(lambda m: pd.DateOffset(months=int(m)))
+    nm["median_price_prior_12m"] = np.exp(nm["nbhd_med_logp_12m"])
+    fig = px.line(nm, x="date", y="median_price_prior_12m", title=f"Neighbourhood {nbhd}: median price of prior 12 months' sales")
+    fig.add_hline(y=main_pred["pred_usd"], line_dash="dash", annotation_text="this estimate")
+    st.plotly_chart(fig, use_container_width=True)
+    with st.expander("Model input row (all engineered features)"):
+        st.dataframe(X.T.rename(columns={0: "value"}).astype(str))
+
+with tabs[1]:
+    st.subheader("All models on this property")
+    p2 = preds.sort_values("pred_usd")
+    fig = px.bar(p2, x="pred_usd", y="model", orientation="h", text=p2["pred_usd"].map("${:,.0f}".format))
+    if iv:
+        fig.add_vrect(x0=iv[0], x1=iv[1], fillcolor="green", opacity=.08, annotation_text="90% range")
+    st.plotly_chart(fig, use_container_width=True)
+    st.subheader("Benchmark on held-out test sales (2024-2025)")
+    t = bench()
+    t = t[t.split == "test"][["model", "MAE", "RMSE", "R2", "MedAPE", "within_10pct", "log_RMSE",
+                               "bottom10_MedAPE", "top5_MedAPE", "top1_MedAPE", "fit_s"]].sort_values("MAE")
+    st.dataframe(t.style.format({"MAE": "${:,.0f}", "RMSE": "${:,.0f}", "R2": "{:.3f}", "MedAPE": "{:.1%}",
+                                 "within_10pct": "{:.1%}", "log_RMSE": "{:.3f}", "bottom10_MedAPE": "{:.1%}",
+                                 "top5_MedAPE": "{:.1%}", "top1_MedAPE": "{:.1%}", "fit_s": "{:.0f}s"}),
+                 use_container_width=True)
+    eff = METRICS / "efficiency.csv"
+    if eff.exists():
+        e = pd.read_csv(eff)
+        st.plotly_chart(px.scatter(e, x="fit_s", y="test_MAE", size="size_mb", text="model", log_x=True,
+                                   title="Accuracy vs training cost (bubble = model size)"), use_container_width=True)
+
+with tabs[2]:
+    st.subheader(f"Why {prod} predicts this value")
+    try:
+        import shap
+        import matplotlib.pyplot as plt
+        pipe = arts[prod]["pipeline"]
+        pre, mdl = pipe.named_steps["pre"], pipe.named_steps["model"]
+        Z = pd.DataFrame(pre.transform(X[arts[prod]["features"]]), columns=pre.get_feature_names_out())
+        ex = shap.TreeExplainer(mdl)
+        sv = ex.shap_values(Z, check_additivity=False)
+        base = ex.expected_value if np.isscalar(ex.expected_value) else ex.expected_value[0]
+        e = shap.Explanation(values=sv[0], base_values=base, data=Z.iloc[0].values, feature_names=list(Z.columns))
+        fig = plt.figure(); shap.plots.waterfall(e, max_display=14, show=False)
+        st.pyplot(plt.gcf(), clear_figure=True)
+        st.caption("Bars show each feature's contribution in log-price units (≈ % change for small values) "
+                   "relative to the average training prediction.")
+    except Exception as err:
+        st.info(f"SHAP explanation unavailable for {prod}: {err}")
+    imp = METRICS / "F_permutation_importance.csv"
+    if imp.exists():
+        d = pd.read_csv(imp)
+        d = d[d.model == prod].sort_values("importance", ascending=False).head(20)
+        st.plotly_chart(px.bar(d, x="importance", y="feature", color="group", orientation="h",
+                               title="Global permutation importance (test data)"), use_container_width=True)
+
+with tabs[3]:
+    comp = comparables(nbhd, ts, bldg)
+    st.subheader(f"Comparable earlier sales in neighbourhood {nbhd} (24 months before valuation date)")
+    if len(comp):
+        st.caption("Only sales recorded at least 30 days before the valuation date; coordinates rounded to ~100 m.")
+        fig = px.scatter_mapbox(comp.dropna(subset=["lat"]), lat="lat", lon="lon", color="sale_price", size="char_bldg_sf",
+                                hover_data=["sale_date", "sale_price", "char_bldg_sf", "char_yrblt", "char_beds"],
+                                zoom=13, height=500, color_continuous_scale="Viridis")
+        fig.update_layout(mapbox_style="open-street-map")
+        st.plotly_chart(fig, use_container_width=True)
+        st.dataframe(comp[["sale_date", "sale_price", "char_bldg_sf", "char_yrblt", "char_beds", "baths_total", "class"]],
+                     use_container_width=True)
+        st.write(f"Median comparable price: **${comp.sale_price.median():,.0f}**  ·  "
+                 f"median $/sqft: **${(comp.sale_price / comp.char_bldg_sf).median():,.0f}** "
+                 f"→ implied value for {bldg:,} sqft: **${(comp.sale_price / comp.char_bldg_sf).median() * bldg:,.0f}**")
+    else:
+        st.info("No earlier sales found in this neighbourhood for the window.")
+
+with tabs[4]:
+    f = flags()
+    if f is None:
+        st.info("Run `python -m src.analysis.discrepancy` to generate flags.")
+    else:
+        st.subheader("Test-period sales (2024-25) whose price diverges from the model value")
+        st.caption("A sale is flagged when its price is outside the calibrated 90% range. "
+                   "'Sold below' often coincides with distressed sales or poor condition not in the data; "
+                   "'sold above' with renovations or unrecorded quality.")
+        c1, c2 = st.columns(2)
+        which = c1.multiselect("Flag", sorted(f.flag.unique()), default=["sold above model value", "sold below model value"])
+        tw_sel = c2.multiselect("Township code", sorted(f.township_code.unique()))
+        g = f[f.flag.isin(which)]
+        if tw_sel:
+            g = g[g.township_code.isin(tw_sel)]
+        st.write(f"{len(g):,} sales ({len(g) / len(f):.1%} of test sales)")
+        st.plotly_chart(px.histogram(f, x="gap_pct", color="flag", nbins=120, range_x=[-1, 2],
+                                     title="Actual / predicted − 1"), use_container_width=True)
+        gg = g.dropna(subset=["lat"]).sample(min(5000, len(g)), random_state=0)
+        fig = px.scatter_mapbox(gg, lat="lat", lon="lon", color="flag", hover_data=["actual_usd", "pred_usd", "gap_pct"],
+                                zoom=9, height=550)
+        fig.update_layout(mapbox_style="open-street-map")
+        st.plotly_chart(fig, use_container_width=True)
+        st.dataframe(g.drop(columns=["sale_id", "lat", "lon"]).sort_values("gap_pct").head(500), use_container_width=True)
+
+with tabs[5]:
+    groups = {"EDA": "eda_", "Ablation": "A_", "Error analysis": "E_",
+              "Explainability": "F_", "Intervals & flags": "P_", "Benchmark": "B_"}
+    sel = st.radio("Section", list(groups), horizontal=True)
+    for fp in sorted(FIGS.glob(f"{groups[sel]}*.png")):
+        st.image(str(fp), caption=fp.stem, use_container_width=True)
+
+with tabs[6]:
+    md = ROOT / "app" / "methodology.md"
+    st.markdown(md.read_text(encoding="utf-8") if md.exists() else "See docs/decisions.md")
+    cov = METRICS / "interval_coverage.csv"
+    if cov.exists():
+        cv = pd.read_csv(cov)
+        st.write("**Interval coverage on test sales (target 90%)**")
+        st.dataframe(cv[cv.by != "township"], use_container_width=True)
