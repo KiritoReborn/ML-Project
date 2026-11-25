@@ -44,6 +44,9 @@ def main() -> None:
     m = pd.DataFrame({"sale_date": months})
     m = join_macro(m)
     m["mi"] = (m["sale_date"].dt.year - 2014) * 12 + m["sale_date"].dt.month - 1
+    # months after the last publication keep the latest known value
+    macro_cols = [c for c in m.columns if c.startswith("macro_")]
+    m[macro_cols] = m[macro_cols].ffill()
     m.to_parquet(STORE / "macro_monthly.parquet", index=False)
 
     comps = base[["pin", "sale_date", "sale_price", "nbhd", "township_code", "class", "char_bldg_sf",

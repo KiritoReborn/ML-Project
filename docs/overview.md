@@ -37,7 +37,7 @@ Design choices and their reasons: `docs/decisions.md`. Leakage controls: `docs/l
 |---|---|
 | Data download and source manifest | ☑ |
 | Cleaning, as-of joins, feature engineering, data dictionary | ☑ |
-| Leakage and component tests (14) | ☑ |
+| Leakage and component tests | ☑ |
 | EDA outputs | ◐ |
 | Benchmark (tuning, imputation, PCA, final test) | ◐ |
 | Classification, walk-forward, spatial CV | ◐ |

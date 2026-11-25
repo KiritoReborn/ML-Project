@@ -11,11 +11,19 @@ from sklearn.pipeline import Pipeline
 from sklearn.tree import DecisionTreeRegressor
 from xgboost import XGBRegressor
 
-from src.config import SEED
+from src.config import SEED, gpu_available
 from src.models.baselines import MedianBaseline, NeighbourhoodMedianBaseline, core_preprocessor
 from src.models.preprocessing import preprocessor
 
 BASELINES = ("Median", "NbhdMedian", "OLS_core")
+
+
+def xgb_device() -> dict:
+    return {"device": "cuda"} if gpu_available() else {"n_jobs": -1}
+
+
+def catboost_device() -> dict:
+    return {"task_type": "GPU", "devices": "0"} if gpu_available() else {"thread_count": -1}
 
 
 def zoo(quick: bool = False) -> dict:
@@ -53,8 +61,8 @@ def zoo(quick: bool = False) -> dict:
                                  [{"max_iter": 100 if q else 800, "learning_rate": 0.05, "max_leaf_nodes": leaf}
                                   for leaf in ([31] if q else [31, 127])]),
         "XGBoost": ("full", False, lambda **k: XGBRegressor(
-                       tree_method="hist", n_jobs=-1, random_state=SEED, subsample=0.8,
-                       colsample_bytree=0.7, **k),
+                       tree_method="hist", random_state=SEED, subsample=0.8,
+                       colsample_bytree=0.7, **xgb_device(), **k),
                     [{"n_estimators": 100 if q else 1200, "learning_rate": 0.05, "max_depth": d,
                       "min_child_weight": 5} for d in ([6] if q else [6, 9])]),
         "LightGBM": ("full", False, lambda **k: LGBMRegressor(
@@ -63,7 +71,7 @@ def zoo(quick: bool = False) -> dict:
                      [{"n_estimators": 100 if q else 1500, "learning_rate": 0.05, "num_leaves": leaf,
                        "min_child_samples": 30} for leaf in ([63] if q else [63, 255])]),
         "CatBoost": ("full", False, lambda **k: CatBoostRegressor(
-                        random_seed=SEED, verbose=0, thread_count=-1, allow_writing_files=False, **k),
+                        random_seed=SEED, verbose=0, allow_writing_files=False, **catboost_device(), **k),
                      [{"iterations": 100 if q else 1500, "learning_rate": 0.08, "depth": d}
                       for d in ([6] if q else [6, 8])]),
     }

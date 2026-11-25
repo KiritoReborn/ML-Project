@@ -22,7 +22,7 @@ from sklearn.decomposition import PCA
 from sklearn.linear_model import Ridge
 from sklearn.pipeline import Pipeline
 
-from src.config import METRICS, MODELS, PREDICTIONS, SEED
+from src.config import METRICS, MODELS, PREDICTIONS, QUICK, SEED
 from src.evaluation.metrics import regression_metrics, smearing
 from src.models.data import feature_lists, load
 from src.models.preprocessing import preprocessor
@@ -80,8 +80,6 @@ def stage_tune(quick: bool) -> dict:
 
 def stage_imputation(quick: bool) -> None:
     tr, va, feats, cols = train_val()
-    if quick:
-        tr = tr.sample(30000, random_state=SEED)
     lgbm = lambda: LGBMRegressor(n_estimators=400, learning_rate=0.05, num_leaves=63,  # noqa: E731
                                  verbose=-1, random_state=SEED)
     runs = [(imp, name, est, scale)
@@ -159,6 +157,7 @@ def main(argv=None) -> None:
     ap.add_argument("--quick", action="store_true")
     ap.add_argument("--stages", default="tune,impute,pca,final")
     a = ap.parse_args(argv)
+    a.quick = a.quick or QUICK
     stages = a.stages.split(",")
     best = stage_tune(a.quick) if "tune" in stages else json.loads((METRICS / "best_params.json").read_text())
     if "impute" in stages:

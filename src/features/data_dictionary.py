@@ -62,7 +62,7 @@ RULES = [
     (r"^sale_year$", "calendar year of sale", "year"),
     (r"^sale_(month|quarter)$", "month / quarter of sale", "1-12 / 1-4"),
     (r"^month_(sin|cos)$", "cyclical month encoding", "-1..1"),
-    (r"^time_index_months$", "months since Jan 2015", "months"),
+    (r"^time_index_months$", "months since Jan 2014", "months"),
     (r"^prev_logp$", "log price of this parcel's previous sale (>= 30 days earlier)", "log USD"),
     (r"_n_\d+m$", "number of prior sales in the window", "count"),
     (r"logp", "log sale price statistic over the window", "log USD"),

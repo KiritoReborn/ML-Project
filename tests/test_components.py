@@ -91,3 +91,19 @@ def test_every_model_fits_on_synthetic_data():
     for name, (_, _, _, grid) in zoo(quick=True).items():
         p = build(name, grid[0], feats, quick=True).fit(X, y).predict(X)
         assert p.shape == (n,) and np.isfinite(p).all(), name
+
+
+def test_latest_stats_falls_back_to_earlier_month():
+    from src.inference.predict import _latest_stats
+    t = pd.DataFrame({"nbhd": ["a", "a", "b"], "mi": [10, 12, 11], "nbhd_med_logp_12m": [12.0, 12.5, 11.0]})
+    assert _latest_stats(t, "nbhd", "a", 15, "nbhd_")["nbhd_med_logp_12m"] == 12.5
+    assert _latest_stats(t, "nbhd", "a", 11, "nbhd_")["nbhd_med_logp_12m"] == 12.0
+    assert np.isnan(_latest_stats(t, "nbhd", "b", 5, "nbhd_")["nbhd_med_logp_12m"])
+
+
+def test_pipeline_dependencies_are_known_stages():
+    from src.pipeline import NEEDS
+    names = {n for n, _ in STAGES}
+    for stage, deps in NEEDS.items():
+        assert stage in names and set(deps) <= names
+        assert all([n for n, _ in STAGES].index(d) < [n for n, _ in STAGES].index(stage) for d in deps)
