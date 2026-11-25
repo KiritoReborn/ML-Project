@@ -129,7 +129,7 @@ with tabs[0]:
     nm["median_price_prior_12m"] = np.exp(nm["nbhd_med_logp_12m"])
     fig = px.line(nm, x="date", y="median_price_prior_12m", title=f"Neighbourhood {nbhd}: median price of prior 12 months' sales")
     fig.add_hline(y=main_pred["pred_usd"], line_dash="dash", annotation_text="this estimate")
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, width="stretch")
     with st.expander("Model input row (all engineered features)"):
         st.dataframe(X.T.rename(columns={0: "value"}).astype(str))
 
@@ -139,7 +139,7 @@ with tabs[1]:
     fig = px.bar(p2, x="pred_usd", y="model", orientation="h", text=p2["pred_usd"].map("${:,.0f}".format))
     if iv:
         fig.add_vrect(x0=iv[0], x1=iv[1], fillcolor="green", opacity=.08, annotation_text="90% range")
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, width="stretch")
     st.subheader("Benchmark on held-out test sales (2024-2025)")
     t = bench()
     t = t[t.split == "test"][["model", "MAE", "RMSE", "R2", "MedAPE", "within_10pct", "log_RMSE",
@@ -147,12 +147,12 @@ with tabs[1]:
     st.dataframe(t.style.format({"MAE": "${:,.0f}", "RMSE": "${:,.0f}", "R2": "{:.3f}", "MedAPE": "{:.1%}",
                                  "within_10pct": "{:.1%}", "log_RMSE": "{:.3f}", "bottom10_MedAPE": "{:.1%}",
                                  "top5_MedAPE": "{:.1%}", "top1_MedAPE": "{:.1%}", "fit_s": "{:.0f}s"}),
-                 use_container_width=True)
+                 width="stretch")
     eff = METRICS / "efficiency.csv"
     if eff.exists():
         e = pd.read_csv(eff)
         st.plotly_chart(px.scatter(e, x="fit_s", y="test_MAE", size="size_mb", text="model", log_x=True,
-                                   title="Accuracy vs training cost (bubble = model size)"), use_container_width=True)
+                                   title="Accuracy vs training cost (bubble = model size)"), width="stretch")
 
 with tabs[2]:
     explained = explain_model(prod)
@@ -180,7 +180,7 @@ with tabs[2]:
         d = pd.read_csv(imp)
         d = d[d.model == prod].sort_values("importance", ascending=False).head(20)
         st.plotly_chart(px.bar(d, x="importance", y="feature", color="group", orientation="h",
-                               title="Global permutation importance (test data)"), use_container_width=True)
+                               title="Global permutation importance (test data)"), width="stretch")
 
 with tabs[3]:
     comp = comparables(nbhd, ts, bldg)
@@ -191,9 +191,9 @@ with tabs[3]:
                                 hover_data=["sale_date", "sale_price", "char_bldg_sf", "char_yrblt", "char_beds"],
                                 zoom=13, height=500, color_continuous_scale="Viridis")
         fig.update_layout(map_style="open-street-map")
-        st.plotly_chart(fig, use_container_width=True)
+        st.plotly_chart(fig, width="stretch")
         st.dataframe(comp[["sale_date", "sale_price", "char_bldg_sf", "char_yrblt", "char_beds", "baths_total", "class"]],
-                     use_container_width=True)
+                     width="stretch")
         st.write(f"Median comparable price: **${comp.sale_price.median():,.0f}**  ·  "
                  f"median $/sqft: **${(comp.sale_price / comp.char_bldg_sf).median():,.0f}** "
                  f"→ implied value for {bldg:,} sqft: **${(comp.sale_price / comp.char_bldg_sf).median() * bldg:,.0f}**")
@@ -217,20 +217,20 @@ with tabs[4]:
             g = g[g.township_code.isin(tw_sel)]
         st.write(f"{len(g):,} sales ({len(g) / len(f):.1%} of test sales)")
         st.plotly_chart(px.histogram(f, x="gap_pct", color="flag", nbins=120, range_x=[-1, 2],
-                                     title="Actual / predicted − 1"), use_container_width=True)
+                                     title="Actual / predicted − 1"), width="stretch")
         gg = g.dropna(subset=["lat"]).sample(min(5000, len(g)), random_state=0)
         fig = px.scatter_map(gg, lat="lat", lon="lon", color="flag", hover_data=["actual_usd", "pred_usd", "gap_pct"],
                                 zoom=9, height=550)
         fig.update_layout(map_style="open-street-map")
-        st.plotly_chart(fig, use_container_width=True)
-        st.dataframe(g.drop(columns=["sale_id", "lat", "lon"]).sort_values("gap_pct").head(500), use_container_width=True)
+        st.plotly_chart(fig, width="stretch")
+        st.dataframe(g.drop(columns=["sale_id", "lat", "lon"]).sort_values("gap_pct").head(500), width="stretch")
 
 with tabs[5]:
     groups = {"EDA": "eda_", "Ablation": "A_", "Error analysis": "E_",
               "Explainability": "F_", "Intervals & flags": "P_", "Benchmark": "B_"}
     sel = st.radio("Section", list(groups), horizontal=True)
     for fp in sorted(FIGS.glob(f"{groups[sel]}*.png")):
-        st.image(str(fp), caption=fp.stem, use_container_width=True)
+        st.image(str(fp), caption=fp.stem, width="stretch")
 
 with tabs[6]:
     md = ROOT / "app" / "methodology.md"
@@ -239,4 +239,4 @@ with tabs[6]:
     if cov.exists():
         cv = pd.read_csv(cov)
         st.write("**Interval coverage on test sales (target 90%)**")
-        st.dataframe(cv[cv.by != "township"], use_container_width=True)
+        st.dataframe(cv[cv.by != "township"], width="stretch")

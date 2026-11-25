@@ -29,6 +29,11 @@ def store():
 @lru_cache(maxsize=1)
 def models():
     arts = {f.stem: joblib.load(f) for f in sorted(MODELS.glob("*.joblib"))}
+    # single rows score fine on CPU, and SHAP on a CUDA booster crashes the server process on Windows
+    for a in arts.values():
+        est = a["pipeline"].steps[-1][1] if hasattr(a["pipeline"], "steps") else a["pipeline"]
+        if hasattr(est, "get_params") and "device" in est.get_params():
+            est.set_params(device="cpu")
     interval = json.loads((MODELS / "interval.json").read_text()) if (MODELS / "interval.json").exists() else None
     return arts, interval
 
