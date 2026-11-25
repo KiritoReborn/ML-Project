@@ -105,7 +105,7 @@ sale_month,temporal,numeric,month / quarter of sale,1-12 / 1-4,sale date,sale da
 sale_quarter,temporal,numeric,month / quarter of sale,1-12 / 1-4,sale date,sale date,0.0,4,False,True
 month_sin,temporal,numeric,cyclical month encoding,-1..1,sale date,sale date,0.0,11,False,True
 month_cos,temporal,numeric,cyclical month encoding,-1..1,sale date,sale date,0.0,11,False,True
-time_index_months,temporal,numeric,months since Jan 2015,months,sale date,sale date,0.0,96,False,True
+time_index_months,temporal,numeric,months since Jan 2014,months,sale date,sale date,0.0,96,False,True
 nbhd_growth_6m,market_history,numeric,change in median log price over the window,log points,"Assessor parcel sales (wvhk-k5uv), prior sales only","sales in months m-13..m-2, recorded before the history cut-off",0.24,53804,False,True
 nbhd_iqr_logp_12m,market_history,numeric,log sale price statistic over the window,log USD,"Assessor parcel sales (wvhk-k5uv), prior sales only","sales in months m-13..m-2, recorded before the history cut-off",0.02,55275,False,True
 nbhd_mean_logp_12m,market_history,numeric,log sale price statistic over the window,log USD,"Assessor parcel sales (wvhk-k5uv), prior sales only","sales in months m-13..m-2, recorded before the history cut-off",0.02,63206,False,True

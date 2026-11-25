@@ -33,6 +33,15 @@ def models():
     return arts, interval
 
 
+def _latest_stats(table: pd.DataFrame, key: str, value, mi: int, prefix: str) -> dict:
+    """Window statistics for the valuation month, or the latest earlier month with data."""
+    t = table[(table[key] == value) & (table["mi"] <= mi)]
+    if not len(t):
+        return {c: np.nan for c in table.columns if c.startswith(prefix)}
+    r = t.loc[t["mi"].idxmax()]
+    return {c: r[c] for c in table.columns if c.startswith(prefix)}
+
+
 def build_row(nbhd: str, valuation_date: pd.Timestamp, bldg_sf: float, land_sf: float, year_built: int,
               beds: int, rooms: int, full_baths: int, half_baths: int, prop_class: str,
               overrides: dict | None = None, prev_sale_price: float | None = None,
@@ -66,17 +75,12 @@ def build_row(nbhd: str, valuation_date: pd.Timestamp, bldg_sf: float, land_sf: 
         row[f"miss_{c}"] = 0
     row["dist_loop_km"] = float(haversine_km(row["lat"], row["lon"], *LOOP))
     # market statistics for that month (same window as training)
-    nm = s["nbhd_mkt"]
-    r = nm[(nm["nbhd"] == nbhd) & (nm["mi"] == mi)]
-    for c in [c for c in nm.columns if c.startswith("nbhd_")]:
-        row[c] = r[c].iloc[0] if len(r) else np.nan
-    tm = s["town_mkt"]
-    r = tm[(tm["township_code"] == prof["township_code"]) & (tm["mi"] == mi)]
-    for c in [c for c in tm.columns if c.startswith("town_")]:
-        row[c] = r[c].iloc[0] if len(r) else np.nan
+    row.update(_latest_stats(s["nbhd_mkt"], "nbhd", nbhd, mi, "nbhd_"))
+    row.update(_latest_stats(s["town_mkt"], "township_code", prof["township_code"], mi, "town_"))
     macro = s["macro"]
+    m = macro.loc[macro.index[macro.index <= mi].max()] if (macro.index <= mi).any() else None
     for c in [c for c in macro.columns if c.startswith("macro_")]:
-        row[c] = macro.loc[mi, c] if mi in macro.index else np.nan
+        row[c] = m[c] if m is not None else np.nan
     if prev_sale_price and prev_sale_date is not None:
         row["prev_logp"] = np.log(prev_sale_price)
         row["months_since_prev_sale"] = (valuation_date - prev_sale_date).days / 30.44

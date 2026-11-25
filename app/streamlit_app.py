@@ -25,6 +25,16 @@ CLASS_LABELS = {"202": "202 · 1-story, < 1,000 sqft", "203": "203 · 1-story, 1
                 "210": "210 · townhouse / row house", "211": "211 · apartment building 2-6 units",
                 "212": "212 · mixed-use ≤ 6 units", "234": "234 · split level", "278": "278 · 2+ story, ≤ 62 yrs, 2,001-3,800 sqft",
                 "295": "295 · individually-owned townhome"}
+TYPICAL = "typical for the neighbourhood"
+# values as coded in the assessor characteristics
+OPTIONAL_DETAILS = [
+    ("char_type_resd", "Storeys", ["1 Story", "1.5 Story", "2 Story", "3 Story +", "Split Level"]),
+    ("char_ext_wall", "Exterior wall", ["Frame", "Masonry", "Frame + Masonry", "Stucco"]),
+    ("char_air", "Air conditioning", ["Central A/C", "No Central A/C"]),
+    ("char_bsmt", "Basement", ["Full", "Partial", "Slab", "Crawl"]),
+    ("char_gar1_size", "Garage", ["0 cars", "1 cars", "1.5 cars", "2 cars", "2.5 cars", "3 cars", "3.5 cars", "4 cars"]),
+    ("char_cnst_qlty", "Construction quality", ["Poor", "Average", "Deluxe"]),
+]
 
 
 @st.cache_data
@@ -44,13 +54,24 @@ if not any(MODELS.glob("*.joblib")) or not (FEATURE_STORE / "nbhd_profile.parque
     st.stop()
 
 arts, interval = models()
+TREE_MODELS = ["LightGBM", "XGBoost", "CatBoost", "RandomForest", "GradientBoosting", "DecisionTree"]
+
+
+def explain_model(name: str) -> str:
+    """SHAP TreeExplainer needs a tree model; fall back to the best one on the test benchmark."""
+    if name in TREE_MODELS:
+        return name
+    t = bench()
+    t = t[(t.split == "test") & t.model.isin([m for m in TREE_MODELS if m in arts])].sort_values("MAE")
+    return t.model.iloc[0] if len(t) else name
+
 S = store()
 prof = S["profile"]
 prod = interval["model"] if interval else "LightGBM"
 
 st.title("🏠 Real Estate Price Prediction")
-st.caption(f"Hedonic sale-price model trained on {len(S['comps']):,} arm's-length "
-           f"sales (2014-2026). Production model: **{prod}** (selected on 2023 validation MAE).")
+st.caption(f"Hedonic sale-price models built from {len(S['comps']):,} arm's-length sales. "
+           f"Main model: **{prod}** (lowest 2023 validation MAE).")
 
 tabs = st.tabs(["Valuation", "Model comparison", "Explanation", "Comparable sales map",
                 "Over / under-valued explorer", "Analyses", "Methodology"])
@@ -74,16 +95,18 @@ with st.sidebar:
     vdate = c2.date_input("Valuation date", pd.Timestamp("2025-06-01"),
                           min_value=pd.Timestamp("2016-01-01"), max_value=pd.Timestamp("2026-12-31"))
     with st.expander("More building details (optional)"):
-        air = st.selectbox("Air conditioning", ["Central A/C", "No Central A/C"])
-        bsmt = st.selectbox("Basement", ["Full", "Partial", "Slab", "Crawl"])
-        gar = st.selectbox("Garage", ["1 cars", "1.5 cars", "2 cars", "2.5 cars", "3 cars", "None"], index=2)
-        qual = st.selectbox("Construction quality", ["Average", "Above Average", "Below Average"])
+        st.caption("Left at 'typical', a detail takes the most common value in the neighbourhood.")
+        overrides = {}
+        for col, label, opts in OPTIONAL_DETAILS:
+            v = st.selectbox(label, [TYPICAL] + opts)
+            if v != TYPICAL:
+                overrides[col] = v
         prev_price = st.number_input("Previous sale price of this home ($, 0 = unknown)", 0, 20_000_000, 0, 5000)
         prev_date = st.date_input("Previous sale date", pd.Timestamp("2018-06-01"))
 
 ts = pd.Timestamp(vdate)
 X = build_row(nbhd, ts, bldg, land, yb, beds, rooms, fb, hb, pclass,
-              overrides={"char_air": air, "char_bsmt": bsmt, "char_gar1_size": gar, "char_cnst_qlty": qual},
+              overrides=overrides,
               prev_sale_price=prev_price or None, prev_sale_date=pd.Timestamp(prev_date))
 preds = predict_all(X)
 main_pred = preds.set_index("model").loc[prod]
@@ -132,13 +155,16 @@ with tabs[1]:
                                    title="Accuracy vs training cost (bubble = model size)"), use_container_width=True)
 
 with tabs[2]:
-    st.subheader(f"Why {prod} predicts this value")
+    explained = explain_model(prod)
+    st.subheader(f"Why {explained} predicts this value")
+    if explained != prod:
+        st.caption(f"{prod} is not a tree model, so the best tree model is explained instead.")
     try:
         import shap
         import matplotlib.pyplot as plt
-        pipe = arts[prod]["pipeline"]
+        pipe = arts[explained]["pipeline"]
         pre, mdl = pipe.named_steps["pre"], pipe.named_steps["model"]
-        Z = pd.DataFrame(pre.transform(X[arts[prod]["features"]]), columns=pre.get_feature_names_out())
+        Z = pd.DataFrame(pre.transform(X[arts[explained]["features"]]), columns=pre.get_feature_names_out())
         ex = shap.TreeExplainer(mdl)
         sv = ex.shap_values(Z, check_additivity=False)
         base = ex.expected_value if np.isscalar(ex.expected_value) else ex.expected_value[0]
@@ -148,7 +174,7 @@ with tabs[2]:
         st.caption("Bars show each feature's contribution in log-price units (≈ % change for small values) "
                    "relative to the average training prediction.")
     except Exception as err:
-        st.info(f"SHAP explanation unavailable for {prod}: {err}")
+        st.info(f"SHAP explanation unavailable for {explained}: {err}")
     imp = METRICS / "F_permutation_importance.csv"
     if imp.exists():
         d = pd.read_csv(imp)
@@ -161,10 +187,10 @@ with tabs[3]:
     st.subheader(f"Comparable earlier sales in neighbourhood {nbhd} (24 months before valuation date)")
     if len(comp):
         st.caption("Only sales recorded at least 30 days before the valuation date; coordinates rounded to ~100 m.")
-        fig = px.scatter_mapbox(comp.dropna(subset=["lat"]), lat="lat", lon="lon", color="sale_price", size="char_bldg_sf",
+        fig = px.scatter_map(comp.dropna(subset=["lat", "lon", "char_bldg_sf"]), lat="lat", lon="lon", color="sale_price", size="char_bldg_sf",
                                 hover_data=["sale_date", "sale_price", "char_bldg_sf", "char_yrblt", "char_beds"],
                                 zoom=13, height=500, color_continuous_scale="Viridis")
-        fig.update_layout(mapbox_style="open-street-map")
+        fig.update_layout(map_style="open-street-map")
         st.plotly_chart(fig, use_container_width=True)
         st.dataframe(comp[["sale_date", "sale_price", "char_bldg_sf", "char_yrblt", "char_beds", "baths_total", "class"]],
                      use_container_width=True)
@@ -193,9 +219,9 @@ with tabs[4]:
         st.plotly_chart(px.histogram(f, x="gap_pct", color="flag", nbins=120, range_x=[-1, 2],
                                      title="Actual / predicted − 1"), use_container_width=True)
         gg = g.dropna(subset=["lat"]).sample(min(5000, len(g)), random_state=0)
-        fig = px.scatter_mapbox(gg, lat="lat", lon="lon", color="flag", hover_data=["actual_usd", "pred_usd", "gap_pct"],
+        fig = px.scatter_map(gg, lat="lat", lon="lon", color="flag", hover_data=["actual_usd", "pred_usd", "gap_pct"],
                                 zoom=9, height=550)
-        fig.update_layout(mapbox_style="open-street-map")
+        fig.update_layout(map_style="open-street-map")
         st.plotly_chart(fig, use_container_width=True)
         st.dataframe(g.drop(columns=["sale_id", "lat", "lon"]).sort_values("gap_pct").head(500), use_container_width=True)
 

@@ -4,9 +4,9 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from src.config import CFG, PROCESSED, SEED
+from src.config import CFG, PROCESSED, QUICK, SEED
 
-TRAIN_SAMPLE = 200_000  # stratified, see docs/decisions.md
+TRAIN_SAMPLE = 20_000 if QUICK else 200_000  # stratified, see docs/decisions.md
 
 # features for the simple OLS baseline
 CORE = ["log_bldg_sf", "log_land_sf", "age_at_sale", "age_sq", "baths_total", "char_beds",

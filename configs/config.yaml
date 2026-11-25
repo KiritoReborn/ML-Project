@@ -16,3 +16,5 @@ years:
   test: [2024, 2025]
   drift: [2026, 2026]     # partial year, extra out-of-time check only
 min_price: 10000
+# train XGBoost / CatBoost on an NVIDIA GPU when one is available (falls back to CPU)
+use_gpu: true

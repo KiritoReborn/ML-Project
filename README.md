@@ -22,6 +22,8 @@ python -m src.pipeline                 # rebuild features, train, evaluate, anal
 python -m src.pipeline --from benchmark
 python -m src.pipeline --only eda,explain
 python -m src.pipeline --list          # stage names
+python -m src.pipeline --quick         # small samples and grids: fast end-to-end check
+python -m src.pipeline --keep-going    # on a failure, skip only the stages that depend on it
 streamlit run app/streamlit_app.py     # UI (needs a finished pipeline run)
 pytest -q tests
 ```

@@ -18,6 +18,7 @@ from src.config import METRICS, MODELS, SEED
 from src.evaluation.metrics import classification_metrics
 from src.models.data import feature_lists, load
 from src.models.preprocessing import preprocessor
+from src.models.zoo import xgb_device
 
 
 def direct_classifiers() -> dict:
@@ -28,7 +29,8 @@ def direct_classifiers() -> dict:
         "RandomForest": (False, RandomForestClassifier(n_estimators=300, max_features=0.3, min_samples_leaf=5,
                                                        max_samples=0.5, n_jobs=-1, random_state=SEED)),
         "XGBoost": (False, XGBClassifier(n_estimators=800, learning_rate=0.05, max_depth=8, subsample=0.8,
-                                         colsample_bytree=0.7, tree_method="hist", n_jobs=-1, random_state=SEED)),
+                                         colsample_bytree=0.7, tree_method="hist", random_state=SEED,
+                                         **xgb_device())),
         "LightGBM": (False, LGBMClassifier(n_estimators=1000, learning_rate=0.05, num_leaves=127, subsample=0.8,
                                            subsample_freq=1, colsample_bytree=0.7, verbose=-1, random_state=SEED)),
     }

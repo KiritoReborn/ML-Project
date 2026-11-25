@@ -1,6 +1,6 @@
 """Feature-group ablation and PCA vs feature selection for each model.
 
-Ablation fits use a fixed 60k subsample of the training rows (same rows for every run).
+Ablation fits use a fixed 60k subsample (10k in quick mode) of the training rows (same rows for every run).
 """
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from lightgbm import LGBMRegressor
 from sklearn.inspection import permutation_importance
 from sklearn.pipeline import Pipeline
 
-from src.config import FIGS, METRICS, SEED
+from src.config import FIGS, METRICS, QUICK, SEED
 from src.models.benchmark import fit_eval
 from src.models.data import feature_lists, load, registry
 from src.models.preprocessing import preprocessor
@@ -28,10 +28,11 @@ MODELS = ["Ridge", "Lasso", "DecisionTree", "RandomForest", "AdaBoost", "Gradien
 def main() -> None:
     best = json.loads((METRICS / "best_params.json").read_text())
     df = load("val")
-    tr = df[df["split"] == "train"].pipe(lambda t: t.sample(min(60_000, len(t)), random_state=SEED))
+    n = 10_000 if QUICK else 60_000
+    tr = df[df["split"] == "train"].pipe(lambda t: t.sample(min(n, len(t)), random_state=SEED))
     va = df[df["split"] == "val"]
     groups = sorted(registry()["group"].unique())
-    z = zoo(False)
+    z = zoo(QUICK)
     rows = []
     for drop in ["(none - control)"] + groups:
         feats = feature_lists(exclude_groups=() if drop.startswith("(") else (drop,))
@@ -67,7 +68,7 @@ def feature_selection(tr, va, best, z) -> None:
     sel = Pipeline([("pre", preprocessor(*feats, scale=False)),
                     ("m", LGBMRegressor(n_estimators=400, learning_rate=0.05, num_leaves=63, verbose=-1,
                                         random_state=SEED))]).fit(tr[cols], tr["y"])
-    hold = tr.sample(10_000, random_state=1)  # importance computed on training rows only
+    hold = tr.sample(min(10_000, len(tr)), random_state=1)  # importance computed on training rows only
     pi = permutation_importance(sel, hold[cols], hold["y"], n_repeats=3, random_state=SEED, n_jobs=1)
     order = pd.Series(pi.importances_mean, index=cols).sort_values(ascending=False)
     order.to_csv(METRICS / "selection_importance.csv")

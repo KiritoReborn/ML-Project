@@ -14,7 +14,7 @@ from sklearn.linear_model import Ridge
 from sklearn.model_selection import GroupKFold
 from sklearn.pipeline import Pipeline
 
-from src.config import METRICS, SEED
+from src.config import METRICS, QUICK, SEED
 from src.evaluation.metrics import regression_metrics, smearing
 from src.features.engineer import base_table, market_features
 from src.models.baselines import MedianBaseline, NeighbourhoodMedianBaseline
@@ -90,8 +90,9 @@ def spatial() -> None:
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--what", default="walkforward,spatial")
+    jobs = {"walkforward": (lambda: walkforward([2024], 20_000)) if QUICK else walkforward, "spatial": spatial}
     for w in ap.parse_args(argv).what.split(","):
-        {"walkforward": walkforward, "spatial": spatial}[w]()
+        jobs[w]()
 
 
 if __name__ == "__main__":
