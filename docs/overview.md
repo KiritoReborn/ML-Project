@@ -31,20 +31,20 @@ at the moment of sale. Also flag sales whose price differs sharply from the mode
 Design choices and their reasons: `docs/decisions.md`. Leakage controls: `docs/leakage_audit.md`.
 
 ## Status
-☑ done · ◐ implemented, waiting for the full run · ☐ to do
+☑ done · ☐ to do
 
 | Component | Status |
 |---|---|
 | Data download and source manifest | ☑ |
 | Cleaning, as-of joins, feature engineering, data dictionary | ☑ |
 | Leakage and component tests | ☑ |
-| EDA outputs | ◐ |
-| Benchmark (tuning, imputation, PCA, final test) | ◐ |
-| Classification, walk-forward, spatial CV | ◐ |
-| Ablation, error analysis, explainability | ◐ |
-| Valuation ranges and flags | ◐ |
-| App with trained models | ◐ |
-| Results summary (`reports/results_digest.md`) | ◐ |
+| EDA outputs | ☑ |
+| Benchmark (tuning, imputation, PCA, final test) | ☑ |
+| Classification, walk-forward, spatial CV | ☑ |
+| Ablation, error analysis, explainability | ☑ |
+| Valuation ranges and flags | ☑ |
+| App with trained models | ☑ |
+| Results summary (`reports/results_digest.md`) | ☑ |
 | Report and slides | ☐ |
 
 ## Open questions

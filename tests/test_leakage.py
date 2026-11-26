@@ -44,6 +44,14 @@ def test_history_end_truncates_history():
     assert out.loc["s4", "nbhd_n_12m"] == 2
 
 
+def test_stats_carried_forward_past_history_end():
+    df = _toy_sales()
+    out = market_features(df, history_end="2016-06-30").set_index("sale_id")
+    # Sep 2016 and Feb 2017 are both past the cutoff: same frozen window (s0..s2), never empty
+    assert out.loc["s3", "nbhd_n_12m"] == 3 and out.loc["s5", "nbhd_n_12m"] == 3
+    assert np.isclose(out.loc["s5", "nbhd_med_logp_12m"], np.log(150_000))
+
+
 def test_previous_sale_only_past():
     df = _toy_sales()
     out = market_features(df, history_end="2030-12-31").set_index("sale_id")
