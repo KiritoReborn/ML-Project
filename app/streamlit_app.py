@@ -189,8 +189,8 @@ st.html("""<style>
   h1 {font-weight: 650; letter-spacing: -0.02em;}
   h2, h3 {font-weight: 600; letter-spacing: -0.01em;}
   [data-testid="stMetric"] {background: #ffffff; border: 1px solid #e4e2dc; border-radius: 10px;
-                            padding: 14px 18px;}
-  [data-testid="stMetricLabel"] p {color: #6b6a64; font-size: 0.85rem;}
+                            padding: 12px 14px;}
+  [data-testid="stMetricLabel"] p {color: #6b6a64; font-size: 0.8rem;}
   [data-testid="stMetricValue"] {font-size: 1.6rem; font-weight: 600;}
   .hero {background: #ffffff; border: 1px solid #e4e2dc; border-radius: 12px; padding: 22px 26px;}
   .hero .k {color: #6b6a64; font-size: 0.9rem; margin-bottom: 2px;}
@@ -208,8 +208,10 @@ if not any(MODELS.glob("*.joblib")) or not (FEATURE_STORE / "nbhd_profile.parque
     st.error("No trained models or feature store found. Run `python -m src.pipeline` first.")
     st.stop()
 
-arts, interval = models()
-S = store()
+st.title("Real Estate Price Prediction")
+with st.spinner("Loading the trained models. The first start takes about half a minute..."):
+    arts, interval = models()
+    S = store()
 prof = S["profile"]
 prod = interval["model"] if interval else "LightGBM"
 
@@ -256,7 +258,6 @@ bt = bench()
 test = bt[bt.split == "test"].set_index("model")
 
 # ---- header and navigation
-st.title("Real Estate Price Prediction")
 st.markdown(f"<span class='note'>Estimates a home's sale price from its size, age, location and the recent local "
             f"market, using machine-learning models trained on {len(S['comps']):,} past sales.</span>",
             unsafe_allow_html=True)
@@ -266,34 +267,29 @@ page = st.segmented_control("Section", PAGES, default=PAGES[0], label_visibility
 st.write("")
 
 if page == "Valuation":
-    left, right = st.columns([1.35, 1], gap="large")
-    with left:
-        price = main["pred_usd"]
-        if iv:
-            lo, hi = iv
-            span = hi - lo
-            pos = 100 * (price - lo) / span if span else 50
-            band = (f"<div class='bar'><div class='fill' style='left:0;width:100%'></div>"
-                    f"<div class='dot' style='left:{pos:.1f}%'></div></div>"
-                    f"<div class='ends'><span>{money(lo)}</span><span>{money(hi)}</span></div>")
-            rng = f"Likely range {money(lo)} – {money(hi)} (90% of similar homes sell in this range)"
-        else:
-            band, rng = "", ""
-        st.html(f"<div class='hero'><div class='k'>Estimated sale price · {ts:%B %Y}</div>"
-                f"<div class='v'>{money(price)}</div><div class='r'>{rng}</div>{band}</div>")
-    with right:
-        a, b = st.columns(2)
-        a.metric("Price per sq ft", f"${price / bldg:,.0f}")
-        nb_med = prof.loc[nbhd, "median_price_recent"]
-        b.metric("Vs. area median", f"{price / nb_med - 1:+.0%}",
-                 help=f"Recent median sale price in this neighbourhood: {money(nb_med)}", delta_color="off")
-        c, d = st.columns(2)
-        if prod in test.index:
-            c.metric("Typical error", f"±{test.loc[prod, 'MedAPE']:.0%}",
-                     help="Median error on 2024–25 sales the model never saw during training.")
-            d.metric("Within 10%", f"{test.loc[prod, 'within_10pct']:.0%}",
-                     help="Share of 2024–25 test sales predicted within 10% of the actual price.")
-        st.caption(f"Model: {MODEL_LABELS.get(prod, prod)} (most accurate on the 2023 validation year).")
+    price = main["pred_usd"]
+    if iv:
+        lo, hi = iv
+        pos = 100 * (price - lo) / (hi - lo) if hi > lo else 50
+        band = (f"<div class='bar'><div class='fill' style='left:0;width:100%'></div>"
+                f"<div class='dot' style='left:{pos:.1f}%'></div></div>"
+                f"<div class='ends'><span>{money(lo)}</span><span>{money(hi)}</span></div>")
+        rng = f"Likely range {money(lo)} – {money(hi)} (90% of similar homes sell in this range)"
+    else:
+        band, rng = "", ""
+    st.html(f"<div class='hero'><div class='k'>Estimated sale price · {ts:%B %Y}</div>"
+            f"<div class='v'>{money(price)}</div><div class='r'>{rng}</div>{band}</div>")
+    a, b, c, d = st.columns(4)
+    a.metric("Price per sq ft", f"${price / bldg:,.0f}")
+    nb_med = prof.loc[nbhd, "median_price_recent"]
+    b.metric("Vs. area median", f"{price / nb_med - 1:+.0%}",
+             help=f"Recent median sale price in this neighbourhood: {money(nb_med)}")
+    if prod in test.index:
+        c.metric("Typical error", f"±{test.loc[prod, 'MedAPE']:.0%}",
+                 help="Median error on 2024–25 sales the model never saw during training.")
+        d.metric("Within 10%", f"{test.loc[prod, 'within_10pct']:.0%}",
+                 help="Share of 2024–25 test sales predicted within 10% of the actual price.")
+    st.caption(f"Model: {MODEL_LABELS.get(prod, prod)} (most accurate on the 2023 validation year).")
 
     st.subheader("Neighbourhood price trend")
     nm = S["nbhd_mkt"]
