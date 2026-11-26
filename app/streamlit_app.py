@@ -263,7 +263,9 @@ st.markdown(f"<span class='note'>Estimates a home's sale price from its size, ag
             unsafe_allow_html=True)
 PAGES = ["Valuation", "Why this price", "Comparable sales", "Model comparison", "Price check",
          "Analysis figures", "How it works"]
-page = st.segmented_control("Section", PAGES, default=PAGES[0], label_visibility="collapsed") or PAGES[0]
+SLUGS = {p.lower().replace(" ", "-"): p for p in PAGES}  # ?page=comparable-sales opens that section
+page = st.segmented_control("Section", PAGES, default=SLUGS.get(st.query_params.get("page", ""), PAGES[0]),
+                            label_visibility="collapsed") or PAGES[0]
 st.write("")
 
 if page == "Valuation":
