@@ -1,6 +1,6 @@
 # Historical 50-feature Cook County valuation model
 
-The previous production LightGBM used **50 of the 137 original predictors** available in the prepared Cook County tables. Every selected predictor increased held-out log MAE when permuted in both selection years. On 73,756 sales in 2024–25, the compact model's MAE was **$94,899**, within **$58 (0.061%)** of the full model and **38.0% below** the neighborhood-median baseline. The assignment's dataset requirement concerns features available for modeling, and the full 137-feature comparison uses that inventory. See the faculty brief, *Topic7 Real Estate Prices*, pp. 1, 3 and 6.
+The previous production LightGBM used **50 of the 137 original predictors** available in the prepared Cook County tables. Every selected predictor increased held-out log MAE when permuted in both selection years. On 73,756 sales in 2024–25, the compact model's MAE was **$94,899**, within **$58 (0.061%)** of the full model and **38.0% below** the neighborhood-median baseline. The full 137-feature comparison uses the complete feature inventory.
 
 ## Feature selection and fitting
 

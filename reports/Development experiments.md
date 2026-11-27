@@ -1,7 +1,5 @@
 # Cook County development experiments
 
-**Agent** Codex worker, GPT-6 family. The Orca dispatch record does not expose the exact model variant or reasoning effort.
-
 ## Development protocol
 
 | Cutoff | Fitting years | Fitting sales | Evaluation | Evaluation sales |
@@ -11,7 +9,7 @@
 
 The experiment passes `sale_date < 2023-01-01` to PyArrow inside `engineer.base_table(verbose=False)` and checks returned dates immediately. The joined file has a single physical Parquet row group spanning multiple years. The predicate filters the table returned to the feature code, so all feature construction, sampling, fitting and scoring use development rows. The 2014 sales serve as history warm-up. Both folds use the repository's stratified sample by year, township, property group and price decile. The folds share 2021 evaluation sales and differ in history cutoffs, so the earlier fold checks sensitivity to the training date without providing an independent replication.
 
-`engineer.market_features` builds neighbourhood and township statistics from months `[m-13, m-2]`, with `m` capped at the last training-history month plus two. The same-PIN lookup uses only training-history sales at least 30 days old. January after the cutoff still respects the publication proxy of a two-month window lag. The next month brings December into the window, which then carries forward. The same rules govern new local features. Sale availability is still approximated by recorded transaction dates, and the pre-existing parcel, assessor-year and proximity caveats in the [leakage audit](leakage_audit.md) apply.
+`engineer.market_features` builds neighbourhood and township statistics from months `[m-13, m-2]`, with `m` capped at the last training-history month plus two. The same-PIN lookup uses only training-history sales at least 30 days old. January after the cutoff still respects the publication proxy of a two-month window lag. The next month brings December into the window, which then carries forward. The same rules govern new local features. Sale availability is still approximated by recorded transaction dates, and the pre-existing parcel, assessor-year and proximity caveats in the [leakage audit](../docs/leakage_audit.md) apply.
 
 All variants use the same registry feature names and the same sample within each fold. The shared registry was produced for the existing project development window. Numeric medians, one-hot levels, high-cardinality frequencies and native-category vocabularies were fit on each fold's sampled training rows. The local FRED macro columns were excluded from every fit because those observations can be revised. The HPI experiment uses a separate table of original release values. The matched baseline scores differ from the earlier coordinator run (18.0% MdAPE and 28.3% within 10%), which used its then-current feature setup with the local macro columns. Each experiment is compared with the matched baseline below. [Federal Reserve documentation on revisions and real-time periods](https://fred.stlouisfed.org/docs/api/fred/realtime_period.html).
 
@@ -109,7 +107,7 @@ Run from the repository root in PowerShell.
 
 ```powershell
 $env:PYTHONUTF8 = '1'
-.\.venv\Scripts\python.exe -B 'research_notes/Best methods for house price prediction/development_experiment.py'
+.\.venv\Scripts\python.exe -B research_notes/development_experiment.py
 ```
 
-The script writes per-fold JSON lines to standard output and limits numerical libraries and LightGBM to six threads. It uses Python 3.13.7, LightGBM 4.7.0, pandas 3.1.1, scipy 1.18.1 and scikit-learn 1.9.1. The 21 original release values and their publisher URLs are in [the HPI release table](../research_notes/Best%20methods%20for%20house%20price%20prediction/chicago_hpi_releases.py). [Experiment script](../research_notes/Best%20methods%20for%20house%20price%20prediction/development_experiment.py).
+The script writes per-fold JSON lines to standard output and limits numerical libraries and LightGBM to six threads. It uses Python 3.13.7, LightGBM 4.7.0, pandas 3.1.1, scipy 1.18.1 and scikit-learn 1.9.1. The 21 original release values and their publisher URLs are in [the HPI release table](../src/data/hpi_releases.py). [Experiment script](../research_notes/development_experiment.py).

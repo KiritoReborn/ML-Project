@@ -4,7 +4,10 @@ The final predictor is an equal-weight **LightGBM–XGBoost blend** with 102 ori
 and rolling sales history. The full private Kaggle run selected it on chronological validation,
 then fitted on 396,105 sales. On 73,756 later sales it achieved **$81,578 mean absolute error**,
 **13.75% median absolute percentage error**, and **89.69% observed coverage** for its nominal
-90% prediction range. [Final results](reports/hybrid_results.md) · [Bundle retrieval and verification](reports/hybrid_kaggle.md)
+90% prediction range. That score lets market history keep updating through 2024–25, counting each
+sale 90 days after its date. With history frozen at June 2023, the same blend scores $90,685 MAE,
+which is the figure to compare with models whose history stops before the test period.
+[Final results](reports/hybrid_results.md) · [Bundle retrieval and verification](reports/hybrid_kaggle.md)
 
 Hedonic valuation of residential property sales (2015–2026) from public assessor records, with
 building characteristics, parcel location, amenity distances and lagged FRED macro series.

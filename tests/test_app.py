@@ -58,8 +58,18 @@ def app_artifacts(monkeypatch, tmp_path):
     return tmp_path, received, benchmark
 
 
+SECTIONS = ["valuation", "model-comparison", "explanation", "comparable-sales", "price-gaps", "analyses", "methodology"]
+
+
 def run_app():
     return AppTest.from_file(config.ROOT / "app" / "streamlit_app.py").run(timeout=30)
+
+
+def view(app, index):
+    """Open one app section and return its main-area elements."""
+    app.query_params["page"] = SECTIONS[index]
+    app.run(timeout=30)
+    return app.main
 
 
 @pytest.mark.parametrize("empty", [True, False])
@@ -71,8 +81,8 @@ def test_flag_explorer_handles_empty_or_single_class_data(app_artifacts, empty):
 
     app = run_app()
     assert not app.exception
-    assert {"median_ratio", "COD", "PRD", "PRB"} <= set(app.tabs[1].dataframe[0].value.columns)
-    explorer = app.tabs[4]
+    assert {"median_ratio", "COD", "PRD", "PRB"} <= set(view(app, 1).dataframe[0].value.columns)
+    explorer = view(app, 4)
     if empty:
         assert "No test sales" in explorer.info[0].value
         app.checkbox[0].uncheck().run()
@@ -87,7 +97,7 @@ def test_flag_explorer_handles_empty_or_single_class_data(app_artifacts, empty):
         explorer.multiselect[0].set_value([])
         app.run()
         assert not app.exception
-        assert "No test sales match" in app.tabs[4].info[0].value
+        assert "No test sales match" in view(app, 4).info[0].value
 
 
 def test_app_stops_cleanly_when_artifacts_are_incomplete(monkeypatch, tmp_path):
@@ -101,19 +111,19 @@ def test_app_stops_cleanly_when_artifacts_are_incomplete(monkeypatch, tmp_path):
 
 def test_invalid_property_history_leaves_reports_accessible(app_artifacts):
     app = run_app()
-    assert app.tabs[0].metric[0].value == "$162,755"
+    assert view(app, 0).metric[0].value == "$162,755"
     assert any("Quick benchmark run" in caption.value for caption in app.caption)
 
     app.number_input(key="Year built_True").set_value(2026).run()
     assert not app.exception
-    assert "Year built must be on or before the valuation year." in app.tabs[0].error[0].value
-    assert not app.tabs[0].metric
-    assert app.tabs[1].dataframe[0].value["model"].tolist() == ["DecisionTree"]
-    assert "Data" in app.tabs[6].markdown[0].value
+    assert "Year built must be on or before the valuation year." in view(app, 0).error[0].value
+    assert not view(app, 0).metric
+    assert view(app, 1).dataframe[0].value["model"].tolist() == ["DecisionTree"]
+    assert "Data" in view(app, 6).markdown[0].value
 
     app.number_input(key="Year built_True").set_value(2000).run()
     assert not app.exception
-    assert app.tabs[0].metric[0].value == "$162,755"
+    assert view(app, 0).metric[0].value == "$162,755"
 
 
 def test_compact_valuation_uses_its_own_range_coverage_and_flags(monkeypatch, app_artifacts):
@@ -133,10 +143,10 @@ def test_compact_valuation_uses_its_own_range_coverage_and_flags(monkeypatch, ap
 
     app = run_app()
     assert not app.exception
-    assert [m.value for m in app.tabs[0].metric] == ["$300,000", "$200,000 – $400,000", "87.0%"]
-    assert "CompactLightGBM" in app.tabs[0].caption[0].value
-    assert app.tabs[4].multiselect[0].options == ["sold above model value"]
-    assert app.tabs[6].dataframe[0].value["coverage"].iloc[0] == .87
+    assert [m.value for m in view(app, 0).metric] == ["$300,000", "$200,000 – $400,000", "87.0%"]
+    assert any("CompactLightGBM" in c.value for c in view(app, 0).caption)
+    assert view(app, 4).multiselect[0].options == ["sold above model value"]
+    assert view(app, 6).dataframe[0].value["coverage"].iloc[0] == .87
 
     def missing_benchmark():
         raise RuntimeError("Benchmark artifacts missing")
@@ -144,8 +154,8 @@ def test_compact_valuation_uses_its_own_range_coverage_and_flags(monkeypatch, ap
     monkeypatch.setattr(predict, "models", missing_benchmark)
     app = run_app()
     assert not app.exception
-    assert app.tabs[0].metric[0].value == "$300,000"
-    assert any("Benchmark artifacts missing" in info.value for info in app.tabs[1].info)
+    assert view(app, 0).metric[0].value == "$300,000"
+    assert any("Benchmark artifacts missing" in info.value for info in view(app, 1).info)
 
 
 def test_comparable_table_keeps_sales_without_map_coordinates(monkeypatch, app_artifacts):
@@ -158,8 +168,8 @@ def test_comparable_table_keeps_sales_without_map_coordinates(monkeypatch, app_a
 
     app = run_app()
     assert not app.exception
-    assert app.tabs[3].dataframe[0].value["sale_price"].tolist() == [180_000]
-    assert "coordinates" in app.tabs[3].info[0].value
+    assert view(app, 3).dataframe[0].value["sale_price"].tolist() == [180_000]
+    assert "coordinates" in view(app, 3).info[0].value
 
 
 def test_maps_center_on_cook_county_and_round_flag_coordinates(monkeypatch, app_artifacts):
@@ -177,7 +187,7 @@ def test_maps_center_on_cook_county_and_round_flag_coordinates(monkeypatch, app_
     app = run_app()
     assert not app.exception
     for tab, chart in ((3, 0), (4, 1)):
-        spec = json.loads(app.tabs[tab].get("plotly_chart")[chart].proto.spec)
+        spec = json.loads(view(app, tab).get("plotly_chart")[chart].proto.spec)
         assert spec["layout"]["map"]["center"] == {"lat": 42.123, "lon": -88.123}
 
 
@@ -191,10 +201,10 @@ def test_real_compact_serves_detailed_and_sparse_examples(monkeypatch, tmp_path)
     for sparse in (False, True):
         if sparse:
             app.checkbox[0].uncheck().run(timeout=150)
-        assert not app.exception and not app.tabs[0].error
-        assert band["model"] in app.tabs[0].caption[0].value
-        assert app.tabs[0].dataframe[0].value.index.tolist() == features
-        estimate, interval, coverage = [metric.value for metric in app.tabs[0].metric]
+        assert not app.exception and not view(app, 0).error
+        assert any(band["model"] in c.value for c in view(app, 0).caption)
+        assert view(app, 0).dataframe[0].value.index.tolist() == features
+        estimate, interval, coverage = [metric.value for metric in view(app, 0).metric]
         low, high = [int(value.strip().replace("$", "").replace(",", "")) for value in interval.split(chr(8211))]
         assert 0 < low < int(estimate[1:].replace(",", "")) < high
         measured = pd.read_csv(artifact["coverage_path"]).query("split == 'test' and by == 'overall'")
@@ -248,10 +258,10 @@ def test_hybrid_form_matches_direct_valuation_and_served_history(monkeypatch, ap
     app = run_app()
     pin = next(widget for widget in app.text_input if widget.label == "Parcel PIN")
     pin.set_value("123").run(timeout=30)
-    assert "14 digits" in app.tabs[0].error[0].value
+    assert "14 digits" in view(app, 0).error[0].value
     app.text_input[0].set_value("01-23-456-789-0123")
     next(widget for widget in app.number_input if widget.label == "Latitude").set_value(42.124).run(timeout=30)
-    assert "both latitude and longitude" in app.tabs[0].error[0].value
+    assert "both latitude and longitude" in view(app, 0).error[0].value
     next(widget for widget in app.number_input if widget.label == "Longitude").set_value(-88.124)
     app.run(timeout=30)
     for sparse in (False, True):
@@ -264,21 +274,21 @@ def test_hybrid_form_matches_direct_valuation_and_served_history(monkeypatch, ap
         bin_index = np.digitize(np.log(expected), band["pred_log_edges"])
         low = expected * np.exp(band["res_q05"][bin_index])
         high = expected * np.exp(band["res_q95"][bin_index])
-        assert not app.exception and not app.tabs[0].error
-        assert [m.value for m in app.tabs[0].metric] == [
+        assert not app.exception and not view(app, 0).error
+        assert [m.value for m in view(app, 0).metric] == [
             f"${expected:,.0f}", f"${low:,.0f} – ${high:,.0f}", "86.0%",
         ]
-        captions = " ".join(c.value for c in app.tabs[0].caption)
+        captions = " ".join(c.value for c in view(app, 0).caption)
         assert "103 original predictors" in captions and "90 days" in captions
-        shown = app.tabs[0].dataframe[0].value["value"].astype(float)
+        shown = view(app, 0).dataframe[0].value["value"].astype(float)
         assert shown["prev_logp"] == pytest.approx(np.log(290_000))
         assert shown["lat"] == 42.124 and shown["lon"] == -88.124
         if sparse:
             assert np.isnan(shown["char_bldg_sf"])
         else:
             assert shown["char_bldg_sf"] == 1400
-    assert app.tabs[4].dataframe[0].value["pred_usd"].tolist() == [400_000]
-    assert app.tabs[2].subheader[1].value == "Earlier model explanation · DecisionTree"
+    assert view(app, 4).dataframe[0].value["pred_usd"].tolist() == [400_000]
+    assert view(app, 2).subheader[1].value == "Earlier model explanation · DecisionTree"
 
 
 def test_smoke_bundle_uses_compact_or_benchmark_fallback(monkeypatch, app_artifacts):
@@ -295,8 +305,8 @@ def test_smoke_bundle_uses_compact_or_benchmark_fallback(monkeypatch, app_artifa
     monkeypatch.setattr(hybrid, "load_bundle", unexpected_load)
     app = run_app()
     assert not app.exception
-    assert app.tabs[0].metric[0].value == "$162,755"
-    assert "Smoke example" not in app.tabs[0].caption[0].value
+    assert view(app, 0).metric[0].value == "$162,755"
+    assert all("Smoke example" not in c.value for c in view(app, 0).caption)
 
 
 def test_real_hybrid_matches_direct_valuation_in_detailed_and_sparse_modes():
@@ -308,13 +318,13 @@ def test_real_hybrid_matches_direct_valuation_in_detailed_and_sparse_modes():
     report = pd.read_csv(folder / "evaluation.csv")
     measured = report.loc[report.period.eq("test") & report.history.eq(manifest["history_mode"]), "coverage"].item()
     app = AppTest.from_file(config.ROOT / "app" / "streamlit_app.py").run(timeout=150)
-    assert not app.exception and not app.tabs[0].error
-    assert band["model"] in app.tabs[0].caption[0].value
+    assert not app.exception and not view(app, 0).error
+    assert any(band["model"] in c.value for c in view(app, 0).caption)
     count = manifest.get("original_feature_count", manifest["feature_count"])
-    assert f"{count} original predictors" in app.tabs[0].caption[0].value
+    assert any(f"{count} original predictors" in c.value for c in view(app, 0).caption)
     if count != manifest["feature_count"]:
-        assert f"{manifest['feature_count']} total predictors" in app.tabs[0].caption[0].value
-    assert any(f"{manifest['lag_days']} days" in item.value for item in app.tabs[0].caption)
+        assert any(f"{manifest['feature_count']} total predictors" in c.value for c in view(app, 0).caption)
+    assert any(f"{manifest['lag_days']} days" in item.value for item in view(app, 0).caption)
     nbhd = app.sidebar.selectbox[1].value
     prop_class = app.sidebar.selectbox[2].value
     date = pd.Timestamp(app.sidebar.date_input[0].value)
@@ -330,9 +340,9 @@ def test_real_hybrid_matches_direct_valuation_in_detailed_and_sparse_modes():
                                 prop_class).assign(sale_date=date, township_code=township)
         expected = hybrid.predict_valuation(model, history, row)[0]
         low, high = predict.interval_for(np.log(expected), interval=band)
-        assert not app.exception and not app.tabs[0].error
-        assert app.tabs[0].dataframe[0].value.index.tolist() == sum(model["groups"], [])
-        assert [m.value for m in app.tabs[0].metric] == [
+        assert not app.exception and not view(app, 0).error
+        assert view(app, 0).dataframe[0].value.index.tolist() == sum(model["groups"], [])
+        assert [m.value for m in view(app, 0).metric] == [
             f"${expected:,.0f}", f"${low:,.0f} – ${high:,.0f}", f"{measured:.1%}",
         ]
         print(f"Hybrid {'sparse' if sparse else 'detailed'} estimate ${expected:,.0f}, "

@@ -35,7 +35,7 @@ FEATURE_FILE = METRICS / "compact_features.csv"
 PROTOCOL = REPORTS / "hybrid_protocol.md"
 PREPARED = PROCESSED / "model_table_val.parquet"
 JOINED = INTERIM / "joined.parquet"
-HPI_FILE = ROOT / "research_notes/Best methods for house price prediction/chicago_hpi_releases.py"
+HPI_FILE = ROOT / "src/data/hpi_releases.py"
 EXCLUDED = {
     "prox_num_foreclosure_in_half_mile_past_5_years",
     "prox_num_foreclosure_per_1000_pin_past_5_years",

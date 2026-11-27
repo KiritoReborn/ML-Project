@@ -56,7 +56,7 @@ The completed development trials already compare the three additional objectives
 
 ## Retrieved evidence
 
-Read-only downloads are isolated under `$env:ORCA_CHAT_SCRATCH_DIR/kaggle-verification`. The version-specific folders contain the runner markers, metrics and logs. For version 2, all 112 outputs listed in the runner marker matched its recorded sizes (547,800,546 bytes). The tuning, benchmark, interval and serving manifests passed all 42 SHA-256 checks against the downloaded artifacts and matching local prepared inputs. The development and environment-probe folders contain their own remote source, metadata and logs, with the two CSVs and completion marker under `re-price-extra/output/`. Existing repository metrics and model artifacts were left in place.
+Read-only downloads were kept in a separate verification folder. The version-specific folders contain the runner markers, metrics and logs. For version 2, all 112 outputs listed in the runner marker matched its recorded sizes (547,800,546 bytes). The tuning, benchmark, interval and serving manifests passed all 42 SHA-256 checks against the downloaded artifacts and matching local prepared inputs. The development and environment-probe folders contain their own remote source, metadata and logs, with the two CSVs and completion marker under `re-price-extra/output/`. Existing repository metrics and model artifacts were left in place.
 
 | Download | SHA-256 |
 |---|---|
@@ -66,4 +66,4 @@ Read-only downloads are isolated under `$env:ORCA_CHAT_SCRATCH_DIR/kaggle-verifi
 | `re-price-extra/output/extra_results.csv` | `5ffb36009acdd0f73d7992c0fb7175d6372d9588869006a098ff2cac5612f359` |
 | `re-price-extra/output/extra_intervals.csv` | `ab9e3fa3a50585f2c683ced1a01fe62f1de6e8c66c045bec043cc85b6c41c93d` |
 
-The Kaggle runner checkpoint test passed locally (`python -m pytest -q kaggle/test_train.py`). The offline package build succeeded with 39 allowlisted files. Agent model was `codex/gpt-6.2-sol` according to Orca. The dispatch record did not expose reasoning effort.
+The Kaggle runner checkpoint test passed locally (`python -m pytest -q kaggle/test_train.py`). The offline package build succeeded with 39 allowlisted files.
