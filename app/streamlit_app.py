@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import re
 import sys
 from pathlib import Path
 
@@ -13,12 +15,23 @@ import numpy as np
 import pandas as pd
 import plotly.express as px
 import streamlit as st
+from xgboost.core import XGBoostError
 
-from src.config import FIGS, METRICS, PREDICTIONS
-from src.inference.predict import build_row, comparables, interval_for, models, predict_all, store
-from src.models.benchmark import validation_winner
+from src.config import ARTIFACTS, FIGS, METRICS, PREDICTIONS, RUN_MANIFEST, read_manifest
+from src.inference import predict
+from src.models import hybrid
+from src.models.data import VAL_END
 
-st.set_page_config(page_title="Real Estate Price Prediction", layout="wide")
+st.set_page_config(page_title="Cook County home valuation", layout="wide")
+st.html("""
+<style>
+[data-testid="stMetricValue"] > div {
+    font-variant-numeric: tabular-nums;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+</style>
+""")
 
 CLASS_LABELS = {"202": "202 · 1-story, < 1,000 sqft", "203": "203 · 1-story, 1,000-1,800 sqft",
                 "204": "204 · 1-story, > 1,800 sqft", "205": "205 · 2+ story, > 62 yrs, < 2,200 sqft",
@@ -39,217 +52,523 @@ OPTIONAL_DETAILS = [
 ]
 
 
-def bench():
-    return pd.read_csv(METRICS / "benchmark_test.csv")
+def read_table(path):
+    return pd.read_csv(path) if path.is_file() else pd.DataFrame()
 
 
-def flags():
-    p = PREDICTIONS / "discrepancy_flags.parquet"
-    return pd.read_parquet(p) if p.exists() else None
+def run_caption(name, run):
+    mode = "Quick " if run.get("quick") else "Full " if "quick" in run else ""
+    rows = f" · {run['fit_rows']:,} fit sales" if "fit_rows" in run else ""
+    features = f" · {run['n_features']} original predictors" if "n_features" in run else ""
+    return f"{mode}{name} run{rows}{features}"
 
+
+def map_center(sales):
+    return {"lat": float(sales.lat.median()), "lon": float(sales.lon.median())}
+
+
+@st.cache_resource(scope="session", show_spinner="Loading verified hybrid valuation")
+def load_hybrid(folder, run_id):
+    model, history, interval = hybrid.load_bundle(folder)
+    evaluation = pd.read_csv(folder / "evaluation.csv")
+    sales = pd.read_parquet(folder / "predictions.parquet")
+    return model, history, interval, evaluation, sales
+
+
+def hybrid_coverage(evaluation, sales, band):
+    overall = evaluation.rename(columns={"period": "split", "median_width": "median_width_usd"})
+    overall = overall.assign(by="overall", group="all")[["split", "by", "group", "n", "coverage",
+                                                         "median_width_usd", "upper_miss_rate", "lower_miss_rate"]]
+    sales = sales.assign(covered=sales.sale_price.between(sales.lower, sales.upper),
+                         width=sales.upper - sales.lower,
+                         upper_miss=sales.sale_price.gt(sales.upper),
+                         lower_miss=sales.sale_price.lt(sales.lower),
+                         predicted_price_bucket=np.digitize(np.log(sales.prediction), band["pred_log_edges"]) + 1,
+                         sale_year=sales.sale_date.dt.year)
+    groups = [overall]
+    for key in ("township_code", "predicted_price_bucket", "sale_year"):
+        part = sales.groupby(["period", key], dropna=False).agg(
+            n=("covered", "size"), coverage=("covered", "mean"), median_width_usd=("width", "median"),
+            upper_miss_rate=("upper_miss", "mean"), lower_miss_rate=("lower_miss", "mean"),
+        ).reset_index().rename(columns={"period": "split", key: "group"})
+        groups.append(part.assign(by=key))
+    return pd.concat(groups, ignore_index=True)
+
+
+st.title("Cook County home valuation")
+benchmark_models, benchmark_interval, benchmark_run = {}, None, {}
+benchmark_error = None
+try:
+    benchmark_models, benchmark_interval = predict.models()
+    if RUN_MANIFEST.is_file():
+        benchmark_run = json.loads(RUN_MANIFEST.read_text(encoding="utf-8"))
+except (RuntimeError, XGBoostError) as exc:
+    benchmark_error = f"Benchmark comparison unavailable. {exc}"
+
+compact = None
+try:
+    compact, compact_interval = predict.compact_model()
+except RuntimeError:
+    compact_interval = None
+
+hybrid_folder = Path(os.environ.get("RE_HYBRID_BUNDLE", ARTIFACTS / "hybrid-v1")).expanduser().resolve()
+hybrid_run, hybrid_model = None, None
+hybrid_error = None
+if (hybrid_folder / "manifest.json").is_file():
+    try:
+        manifest = read_manifest(hybrid_folder / "manifest.json",
+                                 [hybrid_folder / "evaluation.csv", hybrid_folder / "predictions.parquet"])
+        if manifest.get("version") != 1 or manifest.get("smoke") is not False:
+            raise ValueError("A completed full hybrid run is required.")
+        model, history, band, evaluation, sales = load_hybrid(hybrid_folder, manifest["id"])
+        if band["model"] != manifest["candidate"] or len(sum(model["groups"], [])) != manifest["feature_count"]:
+            raise ValueError("The selected model, feature inventory and range must come from the same run.")
+        selection = evaluation.loc[evaluation.history.eq(manifest["history_mode"])
+                                   & evaluation.period.isin(["test", "drift_2026"])]
+        if selection.period.eq("test").sum() != 1:
+            raise ValueError("The selected history policy needs one matched test report.")
+        coverage = hybrid_coverage(selection, sales, band)
+        hybrid_run, hybrid_model, interval = manifest, model, band
+    except (RuntimeError, ValueError, OSError, KeyError, ImportError, XGBoostError) as exc:
+        hybrid_error = f"Hybrid valuation unavailable. {exc}"
+
+if hybrid_run is None:
+    interval = compact_interval or benchmark_interval
 
 try:
-    arts, interval = models()
-    S = store()
+    if interval is None:
+        raise RuntimeError(benchmark_error or "No validated model bundle is available.")
+    S = predict.store()
 except RuntimeError as exc:
     st.error(f"{exc} To rebuild everything, run `python -m src.pipeline`.")
     st.stop()
 
-TREE_MODELS = ["LightGBM", "XGBoost", "CatBoost", "RandomForest", "GradientBoosting", "DecisionTree"]
-
-
-def explain_model(name: str) -> str:
-    """SHAP TreeExplainer needs a tree model; use validation to pick the fallback."""
-    if name in TREE_MODELS:
-        return name
-    best = json.loads((METRICS / "best_params.json").read_text())
-    trees = [m for m in TREE_MODELS if m in arts]
-    return validation_winner(best, trees) if trees else name
-
 prof = S["profile"]
+town_names = prof.set_index("township_code")["township_name"].to_dict() if "township_code" in prof else {}
 prod = interval["model"]
+level = f"{interval.get('level', .9):.0%}"
+if hybrid_run is not None:
+    original_count = hybrid_run.get("original_feature_count", hybrid_run["feature_count"])
+    run = run_caption("hybrid", {"quick": False, "fit_rows": hybrid_run["fit_rows"],
+                                 "n_features": original_count})
+    if hybrid_run["feature_count"] != original_count:
+        run += f" · {hybrid_run['feature_count']} total predictors"
+    lag = hybrid_run["lag_days"]
+    cutoff = hybrid_model["freeze"]
+    history_policy = (f"History is frozen at {min(pd.Timestamp(cutoff), history.snapshot):%b %d, %Y}."
+                      if cutoff else f"History updates as of the valuation date up to {history.snapshot:%b %d, %Y}.")
+    lag_caption = (f"{history_policy} The model assumes sales enter the history {lag} days after the recorded sale date. "
+                   "Area summaries use the prior 12 completed months of assumed availability.")
+    if hybrid_model["extra"] == "hpi":
+        lag_caption += " The price index uses original releases available before the valuation month."
+else:
+    run = run_caption("compact", compact["run"]) if compact is not None else run_caption("benchmark", benchmark_run)
+    coverage = read_table(compact["coverage_path"] if compact is not None else METRICS / "interval_coverage.csv")
+test_coverage = coverage.query("by == 'overall' and split == 'test'") if not coverage.empty else coverage
+flag_path = PREDICTIONS / ("compact_discrepancy_flags.parquet" if compact is not None else "discrepancy_flags.parquet")
+benchmark = read_table(METRICS / "benchmark_test.csv") if benchmark_models else pd.DataFrame()
+compact_comparison = read_table(METRICS / "compact_comparison.csv") if compact is not None else pd.DataFrame()
 
-st.title("🏠 Real Estate Price Prediction")
-st.caption(f"Local reference data include {len(S['comps']):,} screened residential sales. "
-           f"Main model: **{prod}** (lowest January–June 2023 validation MAE among candidate regressors).")
+st.caption("Estimate a residential sale price in a supported Cook County neighbourhood. "
+           f"Reference data include {len(S['comps']):,} screened sales.")
+if hybrid_error:
+    st.warning(hybrid_error)
+if hybrid_run is None and compact is None:
+    st.caption(f"{run}. The app is using the benchmark valuation model.")
 
-tabs = st.tabs(["Valuation", "Model comparison", "Explanation", "Comparable sales map",
-                "Over / under-valued explorer", "Analyses", "Methodology"])
+tabs = st.tabs(["Valuation", "Model comparison", "Explanation", "Comparable sales",
+                "Price gaps", "Analyses", "Methodology"])
 
 with st.sidebar:
     st.header("Property details")
     towns = sorted(prof["township_name"].dropna().unique())
+    if not towns:
+        st.error("The feature store contains no supported townships.")
+        st.stop()
     town = st.selectbox("Township", towns)
     nb_opts = prof[prof["township_name"] == town].sort_values("n_recent_sales", ascending=False)
+    municipalities = nb_opts["municipality"].fillna(town).str.title()
     nbhd = st.selectbox("Assessor neighbourhood", nb_opts.index.tolist(),
-                        format_func=lambda n: f"{n} · {prof.loc[n, 'municipality']} · median ${prof.loc[n, 'median_price_recent']:,.0f}")
+                        format_func=lambda n: f"{n} · {municipalities.loc[n]}")
     pclass = st.selectbox("Property class", list(CLASS_LABELS), index=1, format_func=CLASS_LABELS.get)
+    vdate = st.date_input("Valuation date", pd.Timestamp("2025-06-01"),
+                          min_value=VAL_END + pd.Timedelta(days=1), max_value=pd.Timestamp("2026-12-31"),
+                          help="Choose a date from July 2023 through December 2026.")
+    example = st.checkbox("Start with example building details", value=True)
+    if not example:
+        st.caption("Enter any measurements you know. Blank fields use the fitted model's missing-value rules.")
     c1, c2 = st.columns(2)
-    bldg = c1.number_input("Building area (sqft)", 400, 15000, 1400, 50)
-    land = c2.number_input("Land area (sqft)", 600, 200000, 4500, 100)
-    yb = c1.number_input("Year built", 1850, 2026, 1955)
-    rooms = c2.number_input("Total rooms", 2, 30, 6)
-    beds = c1.number_input("Bedrooms", 0, 15, 3)
-    fb = c2.number_input("Full baths", 0, 10, 1)
-    hb = c1.number_input("Half baths", 0, 5, 1)
-    vdate = c2.date_input("Valuation date", pd.Timestamp("2025-06-01"),
-                          min_value=pd.Timestamp("2016-01-01"), max_value=pd.Timestamp("2026-12-31"))
+
+    def measurement(column, label, minimum, maximum, typical, step=1):
+        value = column.number_input(label, min_value=minimum, max_value=maximum,
+                                    value=typical if example else None, step=step,
+                                    key=f"{label}_{example}")
+        return np.nan if value is None else value
+
+    bldg = measurement(c1, "Building area (sqft)", 300, 20000, 1400, 50)
+    land = measurement(c2, "Land area (sqft)", 500, 500000, 4500, 100)
+    yb = measurement(c1, "Year built", 1830, 2026, 1955)
+    rooms = measurement(c2, "Total rooms", 1, 40, 6)
+    beds = measurement(c1, "Bedrooms", 0, 20, 3)
+    fb = measurement(c2, "Full baths", 0, 15, 1)
+    hb = measurement(c1, "Half baths", 0, 10, 1)
     with st.expander("More building details (optional)"):
-        st.caption("Left at 'typical', a detail takes the most common value in the neighbourhood.")
+        st.caption("Typical details use the most common recorded value in the neighbourhood.")
         overrides = {}
         for col, label, opts in OPTIONAL_DETAILS:
             v = st.selectbox(label, [TYPICAL] + opts)
             if v != TYPICAL:
                 overrides[col] = v
-        prev_price = st.number_input("Previous sale price of this home ($, 0 = unknown)", 0, 20_000_000, 0, 5000)
-        prev_date = st.date_input("Previous sale date", pd.Timestamp("2018-06-01"))
+        prev_price, prev_date, latitude, longitude, pin = None, None, None, None, None
+        if hybrid_run is not None:
+            pin = st.text_input("Parcel PIN", max_chars=24,
+                                help="Optional 14-digit Cook County PIN for an earlier sale in the verified history.")
+            if hybrid_model["extra"] == "comp":
+                st.caption("Enter both coordinates for model comparables. Blank coordinates use the neighbourhood location.")
+                lat_col, lon_col = st.columns(2)
+                latitude = lat_col.number_input("Latitude", 41.45, 42.20, value=None, step=.001, format="%.6f")
+                longitude = lon_col.number_input("Longitude", -88.30, -87.50, value=None, step=.001, format="%.6f")
+        else:
+            prev_price = st.number_input("Previous sale price (USD)", min_value=1, max_value=20_000_000,
+                                         value=None, step=5_000, placeholder="Unknown")
+            prev_date = st.date_input("Previous sale date", value=None, min_value=pd.Timestamp("1900-01-01"),
+                                      max_value=min(VAL_END, pd.Timestamp(vdate) - pd.Timedelta(days=30)) if vdate else VAL_END,
+                                      disabled=prev_price is None or vdate is None,
+                                      help="Use a sale dated at least 30 days before valuation and by June 30, 2023.")
 
 ts = pd.Timestamp(vdate)
+X, input_error = None, None
 try:
-    X = build_row(nbhd, ts, bldg, land, yb, beds, rooms, fb, hb, pclass,
-                  overrides=overrides, prev_sale_price=prev_price or None,
-                  prev_sale_date=pd.Timestamp(prev_date) if prev_price else None)
+    if vdate is None:
+        raise ValueError("Choose a valuation date.")
+    if pin:
+        pin = re.sub(r"[\s-]", "", pin)
+        if not re.fullmatch(r"[0-9]{14}", pin):
+            raise ValueError("Enter the 14 digits of the parcel PIN, or leave it blank.")
+    if (latitude is None) != (longitude is None):
+        raise ValueError("Enter both latitude and longitude, or leave both blank.")
+    if latitude is not None:
+        overrides.update(lat=latitude, lon=longitude)
+    X = predict.build_row(nbhd, ts, bldg, land, yb, beds, rooms, fb, hb, pclass,
+                          overrides=overrides, prev_sale_price=prev_price,
+                          prev_sale_date=pd.Timestamp(prev_date) if prev_price is not None else None)
 except ValueError as exc:
-    st.sidebar.error(str(exc))
-    st.stop()
-preds = predict_all(X)
-main_pred = preds.set_index("model").loc[prod]
-iv = interval_for(main_pred["pred_log"])
+    input_error = str(exc)
+
+preds, iv, main_pred = pd.DataFrame(), None, None
+hybrid_inputs = None
+if X is not None:
+    if benchmark_models:
+        preds = predict.predict_all(X)
+    if compact is not None:
+        compact_pred = predict.predict_compact(X)
+        preds = pd.concat([preds, pd.DataFrame([compact_pred])], ignore_index=True)
+    if hybrid_run is not None:
+        raw = X.assign(sale_date=ts, pin=pin, nbhd=nbhd, township_code=prof.loc[nbhd, "township_code"])
+        hybrid_inputs = hybrid.prepare_valuation(hybrid_model, history, raw)
+        amount = float(hybrid.predict_matrix(hybrid_model, hybrid_inputs)[0])
+        main_pred = {"model": prod, "pred_log": float(np.log(amount)), "pred_usd": amount}
+        preds = pd.concat([preds, pd.DataFrame([main_pred])], ignore_index=True)
+        iv = predict.interval_for(main_pred["pred_log"], interval=interval)
+    elif compact is not None:
+        main_pred = compact_pred
+        iv = predict.interval_for(main_pred["pred_log"], interval=interval)
+    else:
+        main_pred = preds.set_index("model").loc[prod]
+        iv = predict.interval_for(main_pred["pred_log"])
 
 with tabs[0]:
-    a, b, c = st.columns(3)
-    a.metric("Estimated sale price", f"${main_pred['pred_usd']:,.0f}")
-    if iv:
-        b.metric("90% range (calibrated)", f"${iv[0]:,.0f} – ${iv[1]:,.0f}")
-    bt = bench()
-    row = bt[(bt.model == prod) & (bt.split == "test")]
-    if len(row):
-        c.metric("Typical error on 2024-25 test sales", f"±{row['MedAPE'].iloc[0]:.1%} (median)")
-    st.caption("The range uses July–December 2023 residuals from the fitted model. The Methodology tab "
-               "shows empirical coverage on 2024–25 test sales.")
-    st.subheader("Neighbourhood context")
-    nm = S["nbhd_mkt"]; nm = nm[nm.nbhd == nbhd].copy()
-    nm["date"] = pd.to_datetime("2014-01-01") + nm["mi"].apply(lambda m: pd.DateOffset(months=int(m)))
-    nm["median_price_prior_12m"] = np.exp(nm["nbhd_med_logp_12m"])
-    fig = px.line(nm, x="date", y="median_price_prior_12m", title=f"Neighbourhood {nbhd}: median price of prior 12 months' sales")
-    fig.add_hline(y=main_pred["pred_usd"], line_dash="dash", annotation_text="this estimate")
-    st.plotly_chart(fig, use_container_width=True)
-    with st.expander("Model input row (all engineered features)"):
-        st.dataframe(X.T.rename(columns={0: "value"}).astype(str))
+    date_label = f" · {vdate:%b %d, %Y}" if vdate else ""
+    st.caption(f"**{prod}** · {run}{date_label} · Neighbourhood {nbhd}")
+    if input_error:
+        st.error(input_error)
+    else:
+        a, b, c = st.columns([1, 1.65, 1])
+        a.metric("Estimated sale price", f"${main_pred['pred_usd']:,.0f}")
+        if iv is not None:
+            b.metric(f"Nominal {level} range", f"${iv[0]:,.0f} – ${iv[1]:,.0f}")
+        scoring_report = compact_comparison if compact is not None else benchmark
+        test_metric = (selection.query("period == 'test'") if hybrid_run is not None else
+                       scoring_report.query("model == @prod and split == 'test'") if not scoring_report.empty else scoring_report)
+        if not test_coverage.empty:
+            c.metric("Range coverage on test sales", f"{test_coverage['coverage'].iloc[0]:.1%}")
+        if not test_metric.empty:
+            st.caption(f"Median absolute percentage error on 2024–25 test sales was {test_metric['MedAPE'].iloc[0]:.1%}.")
+        if iv is not None:
+            st.caption("The range uses July–December 2023 calibration sales. See Methodology for measured "
+                       "coverage on 2024–25 test sales and partial 2026 drift sales.")
+        if any(pd.isna(value) for value in (bldg, land, yb, rooms, beds, fb, hb)):
+            st.info("Blank measurements use the fitted model's missing-value rules. "
+                    "Accuracy may differ from the results measured on assessor records.")
+        st.subheader("Neighbourhood price history")
+        nm = S["nbhd_mkt"].loc[lambda d: d.nbhd == nbhd].dropna(subset=["nbhd_med_logp_12m"]).copy()
+        if hybrid_run is not None:
+            st.caption(lag_caption)
+            if pin:
+                st.caption("Eligible prior sale found for the parcel PIN." if hybrid_inputs["has_prev_sale"].iloc[0]
+                           else "No eligible prior sale found for the parcel PIN.")
+            log_median = hybrid_inputs["nbhd_med_logp_12m"].iloc[0]
+            if pd.notna(log_median):
+                st.write(f"Median price in the model's prior 12-month neighbourhood window **${np.exp(log_median):,.0f}**")
+            else:
+                st.info("The model's prior 12-month neighbourhood summary is unavailable for this selection.")
+        elif nm.empty:
+            st.info("Historical neighbourhood price summaries are unavailable for this selection.")
+        else:
+            nm["date"] = pd.Timestamp("2014-01-01") + nm["mi"].apply(lambda m: pd.DateOffset(months=int(m)))
+            nm["median_price_prior_12m"] = np.exp(nm["nbhd_med_logp_12m"])
+            fig = px.line(nm.sort_values("date"), x="date", y="median_price_prior_12m",
+                          labels={"date": "Market window month", "median_price_prior_12m": "Prior 12-month price (USD)"})
+            fig.add_hline(y=main_pred["pred_usd"], line_dash="dash", line_color="#2b8c88",
+                          annotation_text="Current estimate")
+            fig.update_yaxes(tickprefix="$", hoverformat=",.0f")
+            fig.update_traces(hovertemplate="%{x|%b %Y}<br>$%{y:,.0f}<extra></extra>")
+            fig.update_layout(height=340, margin=dict(t=20, b=24))
+            st.plotly_chart(fig, width="stretch")
+            st.caption("Market features use sale history frozen at June 30, 2023.")
+        with st.expander("Model input row"):
+            if hybrid_run is not None:
+                display_row = hybrid.inputs(hybrid_inputs, hybrid_model["groups"])
+            else:
+                display_row = X[compact["features"]] if compact is not None and "features" in compact else X
+            st.dataframe(display_row.T.rename(columns={0: "value"}).astype(str))
 
 with tabs[1]:
-    st.subheader("All models on this property")
-    p2 = preds.sort_values("pred_usd")
-    fig = px.bar(p2, x="pred_usd", y="model", orientation="h", text=p2["pred_usd"].map("${:,.0f}".format))
-    if iv:
-        fig.add_vrect(x0=iv[0], x1=iv[1], fillcolor="green", opacity=.08, annotation_text="90% range")
-    st.plotly_chart(fig, use_container_width=True)
-    st.subheader("Benchmark on held-out test sales (2024-2025)")
-    t = bench()
-    t = t[t.split == "test"][["model", "MAE", "RMSE", "R2", "MedAPE", "within_10pct", "log_RMSE",
-                               "bottom10_MedAPE", "top5_MedAPE", "top1_MedAPE", "fit_s"]].sort_values("MAE")
-    st.dataframe(t.style.format({"MAE": "${:,.0f}", "RMSE": "${:,.0f}", "R2": "{:.3f}", "MedAPE": "{:.1%}",
-                                 "within_10pct": "{:.1%}", "log_RMSE": "{:.3f}", "bottom10_MedAPE": "{:.1%}",
-                                 "top5_MedAPE": "{:.1%}", "top1_MedAPE": "{:.1%}", "fit_s": "{:.0f}s"}),
-                 use_container_width=True)
+    st.subheader("Estimates for this property")
+    if hybrid_run is not None and (compact is not None or benchmark_models):
+        st.caption("The selected hybrid estimate uses its own as-of history. Earlier compact and benchmark "
+                   "estimates use their frozen 2023 history and neighbourhood profiles.")
+    if input_error:
+        st.info("Correct the property details to compare estimates.")
+    else:
+        p2 = preds.sort_values("pred_usd")
+        fig = px.bar(p2, x="pred_usd", y="model", orientation="h", text=p2["pred_usd"].map("${:,.0f}".format),
+                     labels={"pred_usd": "Estimated sale price (USD)", "model": "Model"})
+        fig.update_xaxes(tickprefix="$")
+        if iv is not None:
+            fig.add_vrect(x0=iv[0], x1=iv[1], fillcolor="#2b8c88", opacity=.15, line_width=0,
+                          annotation_text=f"{prod} range")
+        st.plotly_chart(fig, width="stretch")
+    st.subheader("Held-out test sales (2024–25)")
+    if benchmark_error:
+        st.info(benchmark_error)
+    if benchmark_models:
+        st.caption(f"{run_caption('benchmark', benchmark_run)}. The benchmark valuation model was "
+                   "selected by January–June 2023 validation MAE.")
+    if compact is not None:
+        st.caption(f"{run_caption('compact', compact['run'])}. Training sample sizes can differ by run.")
+    tables = [benchmark.assign(run="Earlier benchmark"), compact_comparison.assign(run="Earlier compact study")]
+    if hybrid_run is not None:
+        tables.append(selection.rename(columns={"period": "split", "features": "n_features"}).assign(
+            model=prod, run="Selected hybrid"))
+    t = pd.concat(tables, ignore_index=True)
+    cols = ["model", "run", "MAE", "RMSE", "R2", "MedAPE", "within_10pct", "fit_rows", "n_features", "log_RMSE",
+            "bottom10_MedAPE", "top5_MedAPE", "top1_MedAPE", "fit_s", "median_ratio", "COD", "PRD", "PRB"]
+    if not t.empty:
+        t = t.loc[t.split == "test", [col for col in cols if col in t]].sort_values("MAE")
+        st.dataframe(t.style.format({"MAE": "${:,.0f}", "RMSE": "${:,.0f}", "R2": "{:.3f}", "MedAPE": "{:.1%}",
+                                     "within_10pct": "{:.1%}", "log_RMSE": "{:.3f}", "bottom10_MedAPE": "{:.1%}",
+                                     "top5_MedAPE": "{:.1%}", "top1_MedAPE": "{:.1%}", "fit_s": "{:.2f}s",
+                                     "median_ratio": "{:.3f}", "COD": "{:.2f}%",
+                                     "PRD": "{:.3f}", "PRB": "{:.3f}"}, na_rep="—"),
+                     hide_index=True, width="stretch", column_config={
+                         "model": "Model", "run": "Run",
+                         "fit_rows": st.column_config.NumberColumn("Fit sales", format="localized"),
+                         "n_features": st.column_config.NumberColumn("Inputs", format="localized"),
+                     })
     eff = METRICS / "efficiency.csv"
-    if eff.exists():
+    if benchmark_models and eff.exists():
         e = pd.read_csv(eff)
         st.plotly_chart(px.scatter(e, x="fit_s", y="test_MAE", size="size_mb", text="model", log_x=True,
-                                   title="Accuracy vs training cost (bubble = model size)"), use_container_width=True)
+                                   title="Benchmark accuracy vs training time (bubble size shows model size)",
+                                   labels={"fit_s": "Training time (seconds)", "test_MAE": "Test MAE (USD)"}),
+                        width="stretch")
 
 with tabs[2]:
-    explained = explain_model(prod)
-    st.subheader(f"Why {explained} predicts this value")
-    if explained != prod:
-        st.caption(f"{prod} is not a tree model, so the best tree model is explained instead.")
-    try:
-        import shap
-        import matplotlib.pyplot as plt
-        pipe = arts[explained]["pipeline"]
-        pre, mdl = pipe.named_steps["pre"], pipe.named_steps["model"]
-        Z = pd.DataFrame(pre.transform(X[arts[explained]["features"]]), columns=pre.get_feature_names_out())
-        ex = shap.TreeExplainer(mdl)
-        sv = ex.shap_values(Z, check_additivity=False)
-        base = ex.expected_value if np.isscalar(ex.expected_value) else ex.expected_value[0]
-        e = shap.Explanation(values=sv[0], base_values=base, data=Z.iloc[0].values, feature_names=list(Z.columns))
-        fig = plt.figure(); shap.plots.waterfall(e, max_display=14, show=False)
-        st.pyplot(plt.gcf(), clear_figure=True)
-        st.caption("Bars show each feature's contribution in log-price units (≈ % change for small values) "
-                   "relative to the average training prediction.")
-    except Exception as err:
-        st.info(f"SHAP explanation unavailable for {explained}: {err}")
+    explain_name = compact_interval["model"] if compact is not None else (
+        benchmark_interval["model"] if benchmark_interval is not None else None)
+    if hybrid_run is not None:
+        st.subheader(f"Inputs to {prod}")
+        st.caption(lag_caption)
+        st.write("Open **Model input row** on Valuation to inspect the inputs sent to the selected hybrid model.")
+        if explain_name:
+            st.subheader(f"Earlier model explanation · {explain_name}")
+            st.caption("This SHAP chart describes the earlier model's estimate for these property details.")
+    else:
+        st.subheader(f"How {prod} reached this estimate")
+    if input_error:
+        st.info("Correct the property details to see an explanation.")
+    elif explain_name:
+        artifact = compact if compact is not None else benchmark_models[explain_name]
+        explained_prediction = preds.set_index("model").loc[explain_name, "pred_log"]
+        try:
+            import matplotlib.pyplot as plt
+            import shap
+
+            pipe = artifact["pipeline"]
+            pre, mdl = pipe.named_steps["pre"], pipe.named_steps["model"]
+            Z = pd.DataFrame(pre.transform(X[artifact["features"]]), columns=pre.get_feature_names_out())
+            explainer = shap.TreeExplainer(mdl)
+            contributions = explainer.shap_values(Z, check_additivity=False)[0]
+            base = np.asarray(explainer.expected_value).item() + np.log(artifact["smear"])
+            if not np.isclose(base + contributions.sum(), explained_prediction):
+                raise ValueError("SHAP contributions do not match the served log price.")
+            e = shap.Explanation(values=contributions, base_values=base, data=Z.iloc[0].values,
+                                 feature_names=[name.split("__", 1)[-1].replace("_", " ") for name in Z.columns])
+            fig = plt.figure()
+            try:
+                shap.plots.waterfall(e, max_display=12, show=False)
+                st.pyplot(fig, width="stretch")
+            finally:
+                plt.close(fig)
+            st.caption("SHAP shows how each input moves the fitted baseline toward this estimate in log-price units. "
+                       "Correlated features can share contributions. The bars describe model behaviour.")
+        except Exception:
+            st.info(f"A local SHAP chart is unavailable for {explain_name}. See Analyses for generated explainability figures.")
     imp = METRICS / "F_permutation_importance.csv"
-    if imp.exists():
-        d = pd.read_csv(imp)
-        d = d[d.model == prod].sort_values("importance", ascending=False).head(20)
-        st.plotly_chart(px.bar(d, x="importance", y="feature", color="group", orientation="h",
-                               title="Global permutation importance (test data)"), use_container_width=True)
+    if imp.exists() and explain_name:
+        d = pd.read_csv(imp).query("model == @explain_name").nlargest(15, "importance").sort_values("importance")
+        if not d.empty:
+            st.plotly_chart(px.bar(d, x="importance", y="feature", color="group", orientation="h",
+                                   title=f"{explain_name} permutation importance (test data)"), width="stretch")
 
 with tabs[3]:
-    comp = comparables(nbhd, ts, bldg)
-    st.subheader(f"Comparable earlier sales in neighbourhood {nbhd} (24 months before valuation date)")
-    if len(comp):
-        st.caption("Only sales recorded at least 30 days before the valuation date; coordinates rounded to ~100 m.")
-        fig = px.scatter_map(comp.dropna(subset=["lat", "lon", "char_bldg_sf"]), lat="lat", lon="lon", color="sale_price", size="char_bldg_sf",
-                                hover_data=["sale_date", "sale_price", "char_bldg_sf", "char_yrblt", "char_beds"],
-                                zoom=13, height=500, color_continuous_scale="Viridis")
-        fig.update_layout(map_style="open-street-map")
-        st.plotly_chart(fig, use_container_width=True)
+    comp = predict.comparables(nbhd, ts, bldg) if vdate else pd.DataFrame()
+    st.subheader(f"Earlier sales in neighbourhood {nbhd}")
+    if hybrid_run is not None:
+        st.caption("This map uses the feature store's neighbourhood sale records for context. "
+                   "The hybrid model applies its own history cutoff and sale lag.")
+    if not comp.empty:
+        ranking = "Ranked by the closest building area, then by most recent sale." if pd.notna(bldg) else (
+            "Ranked by most recent sale because the subject's building area is blank.")
+        st.caption(f"{len(comp)} sales from 31–730 days before valuation. {ranking} Coordinates are rounded to about 100 m.")
+        mapped = comp.dropna(subset=["lat", "lon"])
+        if not mapped.empty:
+            fig = px.scatter_map(mapped, lat="lat", lon="lon", color="sale_price",
+                                 hover_data={"sale_date": "|%b %d, %Y", "sale_price": "$,.0f",
+                                             "char_bldg_sf": ",.0f", "lat": False, "lon": False},
+                                 labels={"sale_price": "Sale price (USD)", "sale_date": "Sale date",
+                                         "char_bldg_sf": "Building area (sqft)"},
+                                 center=map_center(mapped), zoom=13, height=460, color_continuous_scale="Viridis")
+            fig.update_layout(map_style="open-street-map", margin=dict(t=8, b=8, l=0, r=0))
+            st.plotly_chart(fig, width="stretch")
+        else:
+            st.info("These sales lack map coordinates. Their details are listed below.")
         st.dataframe(comp[["sale_date", "sale_price", "char_bldg_sf", "char_yrblt", "char_beds", "baths_total", "class"]],
-                     use_container_width=True)
-        st.write(f"Median comparable price: **${comp.sale_price.median():,.0f}**  ·  "
-                 f"median $/sqft: **${(comp.sale_price / comp.char_bldg_sf).median():,.0f}** "
-                 f"→ implied value for {bldg:,} sqft: **${(comp.sale_price / comp.char_bldg_sf).median() * bldg:,.0f}**")
+                     hide_index=True, width="stretch", column_config={
+                         "sale_date": st.column_config.DateColumn("Sale date", format="MMM D, YYYY"),
+                         "sale_price": st.column_config.NumberColumn("Sale price (USD)", format="dollar"),
+                         "char_bldg_sf": st.column_config.NumberColumn("Building area (sqft)", format="localized"),
+                         "char_yrblt": "Year built", "char_beds": "Bedrooms", "baths_total": "Bathrooms",
+                         "class": "Property class",
+                     })
+        st.write(f"Median comparable price **${comp.sale_price.median():,.0f}**")
+        known_area = comp.loc[comp.char_bldg_sf.gt(0)]
+        if not known_area.empty:
+            st.caption(f"Median comparable price per sqft was "
+                       f"${(known_area.sale_price / known_area.char_bldg_sf).median():,.0f} "
+                       f"across {len(known_area)} sales with building area.")
+    elif vdate:
+        st.info("No screened sales were recorded in this neighbourhood 31–730 days before the selected date. "
+                "Try another valuation date or neighbourhood.")
     else:
-        st.info("No earlier sales found in this neighbourhood for the window.")
+        st.info("Choose a valuation date to see earlier sales.")
 
 with tabs[4]:
-    f = flags()
+    st.subheader("Observed sale prices outside the model range")
+    st.caption(f"{prod} · {run} · 2024–25 holdout. A flag marks a sale outside the nominal {level} range. "
+               "Review the property record, transaction terms and local sales to investigate a gap.")
+    if hybrid_run is not None:
+        f = (sales.loc[sales.period.eq("test")].drop(columns="period")
+             .rename(columns={"sale_price": "actual_usd", "prediction": "pred_usd"}))
+        f["gap_pct"] = f.actual_usd / f.pred_usd - 1
+    else:
+        f = pd.read_parquet(flag_path) if flag_path.is_file() else None
     if f is None:
-        st.info("Run `python -m src.analysis.discrepancy` to generate flags.")
+        st.info("Price-gap results are unavailable for this run.")
     elif f.empty:
         st.info("No test sales are available in the flag explorer.")
     else:
-        st.subheader("Test-period sales (2024-25) whose price diverges from the model value")
-        st.caption("A sale is flagged when its price is outside the calibrated 90% range. "
-                   "'Sold below' often coincides with distressed sales or poor condition not in the data; "
-                   "'sold above' with renovations or unrecorded quality.")
         c1, c2 = st.columns(2)
         options = sorted(f.flag.unique())
-        defaults = [f for f in options if f in ("sold above model value", "sold below model value")]
+        defaults = [flag for flag in options if flag in ("sold above model value", "sold below model value")]
         which = c1.multiselect("Flag", options, default=defaults or options)
-        tw_sel = c2.multiselect("Township code", sorted(f.township_code.unique()))
+        tw_sel = c2.multiselect("Township", sorted(f.township_code.dropna().unique()),
+                               format_func=lambda code: town_names.get(code, str(code)))
         g = f[f.flag.isin(which)]
         if tw_sel:
             g = g[g.township_code.isin(tw_sel)]
         st.write(f"{len(g):,} sales ({len(g) / len(f):.1%} of test sales)")
-        st.plotly_chart(px.histogram(f, x="gap_pct", color="flag", nbins=120, range_x=[-1, 2],
-                                     title="Actual / predicted − 1"), use_container_width=True)
         if g.empty:
             st.info("No test sales match these filters.")
         else:
-            gg = g.dropna(subset=["lat", "lon"])
+            labels = {"gap_pct": "Sale price relative to estimate", "flag": "Range flag",
+                      "actual_usd": "Sale price (USD)", "pred_usd": "Estimated price (USD)"}
+            fig = px.histogram(g, x="gap_pct", color="flag", nbins=100, labels=labels)
+            fig.update_xaxes(tickformat=".0%")
+            fig.update_yaxes(title="Sales")
+            st.plotly_chart(fig, width="stretch")
+            st.caption("A 50% gap means the sale price was 50% above the model estimate.")
+            gg = g.dropna(subset=["lat", "lon"]).round({"lat": 3, "lon": 3})
             if len(gg):
                 gg = gg.sample(min(5000, len(gg)), random_state=0)
-                fig = px.scatter_map(gg, lat="lat", lon="lon", color="flag",
-                                     hover_data=["actual_usd", "pred_usd", "gap_pct"], zoom=9, height=550)
-                fig.update_layout(map_style="open-street-map")
-                st.plotly_chart(fig, use_container_width=True)
-            st.dataframe(g.drop(columns=["sale_id", "lat", "lon"]).sort_values("gap_pct").head(500), use_container_width=True)
+                fig = px.scatter_map(gg, lat="lat", lon="lon", color="flag", labels=labels,
+                                     hover_data={"actual_usd": "$,.0f", "pred_usd": "$,.0f", "gap_pct": ".1%",
+                                                 "lat": False, "lon": False},
+                                     center=map_center(gg), zoom=9, height=460)
+                fig.update_layout(map_style="open-street-map", margin=dict(t=8, b=8, l=0, r=0))
+                st.plotly_chart(fig, width="stretch")
+                st.caption(f"Map shows {len(gg):,} sampled sales with rounded coordinates.")
+            st.caption("Sales below are ordered by the largest absolute percentage gaps.")
+            display = g.sort_values("gap_pct", key=abs, ascending=False).head(500)
+            st.dataframe(display.drop(columns=["sale_id", "lat", "lon"]), hide_index=True, width="stretch",
+                         column_config={
+                             "sale_date": st.column_config.DateColumn("Sale date", format="MMM D, YYYY"),
+                             "actual_usd": st.column_config.NumberColumn("Sale price (USD)", format="dollar"),
+                             "pred_usd": st.column_config.NumberColumn("Estimated price (USD)", format="dollar"),
+                             "lower": st.column_config.NumberColumn("Range low (USD)", format="dollar"),
+                             "upper": st.column_config.NumberColumn("Range high (USD)", format="dollar"),
+                             "gap_pct": st.column_config.NumberColumn("Price gap", format="percent"),
+                             "flag": "Range flag", "township_code": "Township code", "nbhd": "Neighbourhood",
+                             "class": "Class", "char_bldg_sf": "Building area (sqft)", "age_at_sale": "Age at sale",
+                             "flag_distressed": "Distress indicator",
+                         })
 
 with tabs[5]:
     groups = {"EDA": "eda_", "Ablation": "A_", "Error analysis": "E_",
               "Explainability": "F_", "Intervals & flags": "P_", "Benchmark": "B_"}
     sel = st.radio("Section", list(groups), horizontal=True)
-    for fp in sorted(FIGS.glob(f"{groups[sel]}*.png")):
-        st.image(str(fp), caption=fp.stem, use_container_width=True)
+    figures = sorted(FIGS.glob(f"{groups[sel]}*.png"))
+    if not figures:
+        st.info("This analysis has no generated figures in the current workspace.")
+    if (compact is not None or hybrid_run is not None) and sel in {"Intervals & flags", "Benchmark", "Explainability"}:
+        st.caption("These figures come from the earlier benchmark. See Price gaps and Methodology for the serving run.")
+    for fp in figures:
+        st.image(str(fp), caption=fp.stem.split("_", 1)[-1].replace("_", " "), width="stretch")
 
 with tabs[6]:
     md = ROOT / "app" / "methodology.md"
     st.markdown(md.read_text(encoding="utf-8") if md.exists() else "See docs/decisions.md")
-    cov = METRICS / "interval_coverage.csv"
-    if cov.exists():
-        cv = pd.read_csv(cov)
-        st.write("**Interval coverage on test sales (target 90%)**")
-        st.dataframe(cv[cv.by != "township_code"], use_container_width=True)
+    st.subheader("Measured interval coverage")
+    st.caption(f"{prod} · {run} · nominal {level} target")
+    if hybrid_run is not None:
+        st.caption(lag_caption)
+    if coverage.empty:
+        st.info("Empirical interval coverage is unavailable for this run.")
+    else:
+        groups = {"overall": "Overall", "predicted_price_bucket": "Predicted price group", "township_code": "Township",
+                  "sale_year": "Sale year", "property_type": "Property type"}
+        breakdown = st.selectbox("Coverage breakdown", [key for key in groups if key in set(coverage.by)],
+                                 format_func=groups.get)
+        shown = coverage.loc[coverage.by.eq(breakdown)].drop(columns="by")
+        if breakdown == "township_code":
+            shown["group"] = shown["group"].map(lambda code: town_names.get(code, code))
+        st.dataframe(shown, hide_index=True, width="stretch",
+                     column_config={
+                         "split": "Evaluation period", "group": "Group", "n": "Sales",
+                         "coverage": st.column_config.NumberColumn("Coverage", format="percent"),
+                         "median_width_usd": st.column_config.NumberColumn("Median range width (USD)", format="dollar"),
+                         "median_relative_width": st.column_config.NumberColumn("Median relative width", format="percent"),
+                         "upper_miss_rate": st.column_config.NumberColumn("Above range", format="percent"),
+                         "lower_miss_rate": st.column_config.NumberColumn("Below range", format="percent"),
+                     })

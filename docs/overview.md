@@ -11,9 +11,9 @@ at the moment of sale. Also flag sales whose price differs sharply from the mode
   duplicate recordings, no land-only sales). Extreme and distressed sales are kept and flagged.
   Some surviving transactions may be non-arm's-length.
   Counts per step: `reports/cleaning_funnel.md`.
-- **Size:** the previous real-data cleaning run recorded 548k screened sales including warm-up.
-  The feature registry and dictionary show the earlier feature counts, with CPI rows removed.
-  Regenerate them to measure feature coverage after the missing-value fix.
+- **Size:** the prepared snapshot contains 505,335 modelling sales and 137 usable features.
+  Additional 2014 sales supply history for the first modelling year. The feature registry
+  and generated EDA summary give the feature decisions and split counts for each run.
 
 ## Approach
 | Step | What | Where |
@@ -26,7 +26,8 @@ at the moment of sale. Also flag sales whose price differs sharply from the mode
 | Baselines | global median, neighbourhood median of prior sales, OLS on core features | `src/models/baselines.py` |
 | Models | Ridge, Lasso, Decision Tree, Random Forest, AdaBoost, Gradient Boosting, HistGradientBoosting, XGBoost, LightGBM, CatBoost; PCA with vs without | `src/models/zoo.py`, `benchmark.py` |
 | Evaluation | $ and log metrics, tail errors, top-quartile classification, walk-forward by year, township-grouped CV | `src/evaluation/` |
-| Analyses | EDA, feature-group ablation and selection, error analysis by segment, permutation importance / SHAP / PDP | `src/analysis/` |
+| Marked analyses | B compares observed and predicted values, including high-price sales. C compares accuracy, fit time, prediction time and size. E compares errors across segments. | `src/analysis/`, `reports/results_digest.md` |
+| Supporting analyses | A covers ablation and feature selection. F covers permutation importance, SHAP, partial dependence and ICE. | `src/analysis/` |
 | Valuation range | Nominal 90% range from separate calibration residuals of the saved model, by predicted-price bucket | `src/analysis/discrepancy.py` |
 | App | Streamlit: valuation with range, model comparison, explanation, comparable sales, flag explorer, analysis gallery | `app/` |
 
@@ -50,4 +51,4 @@ Design choices and their reasons: `docs/decisions.md`. Leakage controls: `docs/l
 | Report and slides | ☐ |
 
 ## Open questions
-- Optional: Census ACS tract features need a free `CENSUS_API_KEY`; without it the census group is skipped.
+- The prepared snapshot contains no optional ACS tract features. Its neighbourhood inputs come from assessor geography, proximity and prior sales. Adding ACS would require matching the tract geography and verifying the release date for each vintage.

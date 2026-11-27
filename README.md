@@ -1,5 +1,11 @@
 # Real Estate Price Prediction
 
+The final predictor is an equal-weight **LightGBM–XGBoost blend** with 102 original inputs
+and rolling sales history. The full private Kaggle run selected it on chronological validation,
+then fitted on 396,105 sales. On 73,756 later sales it achieved **$81,578 mean absolute error**,
+**13.75% median absolute percentage error**, and **89.69% observed coverage** for its nominal
+90% prediction range. [Final results](reports/hybrid_results.md) · [Bundle retrieval and verification](reports/hybrid_kaggle.md)
+
 Hedonic valuation of residential property sales (2015–2026) from public assessor records, with
 building characteristics, parcel location, amenity distances and lagged FRED macro series.
 Models range from neighbourhood-median and OLS baselines to Random Forest and six boosting libraries,
@@ -32,6 +38,8 @@ Data are not in Git. Every downloaded file is logged with its URL, query, row co
 The app validates the completed benchmark, interval and feature-store manifests against their
 input and output files. Keep the generated data and outputs together. After rebuilding the
 features, rerun the stages from `benchmark` before reopening the app.
+
+For the prepared-data GPU run, build the private code dataset and kernel locally with the [Kaggle runner](kaggle/README.md). Its run status records resumable stage checkpoints.
 
 ## Data
 Residential sales from the Cook County Assessor (Illinois) open-data portal, joined with the

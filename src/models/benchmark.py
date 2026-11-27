@@ -26,7 +26,7 @@ from src.config import (INTERIM, METRICS, MODELS, PREDICTIONS, PROCESSED, QUICK,
                         TUNING_MANIFEST, publish_manifest, read_manifest)
 from src.evaluation.metrics import regression_metrics, smearing
 from src.models.baselines import MEDIAN_BASELINES
-from src.models.data import TRAIN_SAMPLE, feature_lists, load
+from src.models.data import feature_lists, load, training_sample_size
 from src.models.preprocessing import preprocessor
 from src.models.zoo import BASELINES, build, zoo
 
@@ -65,7 +65,7 @@ def fit_eval(pipe, Xtr, ytr, Xev, yev):
 
 
 def train_val(quick: bool):
-    df = load("val", n_train=20_000 if quick else TRAIN_SAMPLE)
+    df = load("val", n_train=training_sample_size(quick))
     feats = feature_lists()
     cols = sum(feats, [])
     return df[df["split"] == "train"], df[df["split"] == "val"], feats, cols
@@ -136,7 +136,7 @@ def stage_pca(quick: bool, best: dict) -> None:
 
 def stage_final(quick: bool, best: dict) -> None:
     RUN_MANIFEST.unlink(missing_ok=True)
-    df = load("test", n_train=20_000 if quick else TRAIN_SAMPLE)
+    df = load("test", n_train=training_sample_size(quick))
     feats = feature_lists()
     cols = sum(feats, [])
     fit_rows = df[df["split"].isin(["train", "val"])]

@@ -39,17 +39,34 @@ def main() -> None:
     interval = {"model": name, "level": 0.90, "pred_log_edges": edges, "res_q05": lo, "res_q95": hi,
                 "calibration_period": "July–December 2023", "calibration_rows": len(cal)}
 
-    # apply to test predictions of the final model
+    # Apply the fixed calibration bands to the final model's test and drift predictions.
     p = pd.read_parquet(TEST_PREDICTIONS)
-    p = p[p.split == "test"].copy()
     p["pred"] = p[f"pred_{name}"]
     d = np.digitize(p["pred"], interval["pred_log_edges"])
     p["lo"] = p["pred"] + np.array(lo)[d]
     p["hi"] = p["pred"] + np.array(hi)[d]
+    p["upper_miss"] = p["y"] > p["hi"]
+    p["lower_miss"] = p["y"] < p["lo"]
     p["covered"] = (p["y"] >= p["lo"]) & (p["y"] <= p["hi"])
     p["width_usd"] = np.exp(p["hi"]) - np.exp(p["lo"])
+    p["relative_width"] = p["width_usd"] / np.exp(p["pred"])
+    p["predicted_price_bucket"] = d + 1
+    p["property_type"] = np.where(p["is_multifamily"] == 1, "multi-family", "single-family")
+    p["overall"] = "all"
+    cov = pd.concat([
+        p.groupby(["split", col]).agg(coverage=("covered", "mean"), n=("y", "size"),
+                                     upper_miss_rate=("upper_miss", "mean"),
+                                     lower_miss_rate=("lower_miss", "mean"),
+                                     median_width_usd=("width_usd", "median"),
+                                     median_relative_width=("relative_width", "median"))
+         .reset_index().rename(columns={col: "group"}).assign(by=col)
+        for col in ["overall", "predicted_price_bucket", "township_code", "sale_year", "property_type"]
+    ], ignore_index=True)
+    cov.to_csv(METRICS / "interval_coverage.csv", index=False)
+
+    p = p[p.split == "test"].copy()
     p["residual"] = p["y"] - p["pred"]
-    p["flag"] = np.select([p["y"] > p["hi"], p["y"] < p["lo"]],
+    p["flag"] = np.select([p["upper_miss"], p["lower_miss"]],
                           ["sold above model value", "sold below model value"], "within expected range")
     p["pred_usd"] = np.exp(p["pred"]).round(-2)
     p["actual_usd"] = np.exp(p["y"]).round(-2)
@@ -58,14 +75,6 @@ def main() -> None:
             "age_at_sale", "flag_distressed", "actual_usd", "pred_usd", "gap_pct", "flag"]
     p[keep].to_parquet(PREDICTIONS / "discrepancy_flags.parquet", index=False)
 
-    p["predicted_price_bucket"] = d + 1
-    p["overall"] = "all"
-    cov = pd.concat([
-        p.groupby(col).agg(coverage=("covered", "mean"), n=("y", "size"), median_width_usd=("width_usd", "median"))
-         .rename_axis("group").reset_index().assign(by=col)
-        for col in ["overall", "predicted_price_bucket", "township_code", "sale_year"]
-    ], ignore_index=True)
-    cov.to_csv(METRICS / "interval_coverage.csv", index=False)
     print(f"90% interval empirical test coverage: {p.covered.mean():.3f}")
     print(p["flag"].value_counts(normalize=True))
     print("distressed share among 'sold below' flags:",
@@ -73,7 +82,7 @@ def main() -> None:
           "vs overall", p.flag_distressed.mean().round(3))
 
     fig, ax = plt.subplots(1, 2, figsize=(13, 4.5))
-    c = cov[cov.by == "predicted_price_bucket"]
+    c = cov[(cov.split == "test") & (cov.by == "predicted_price_bucket")]
     ax[0].bar(c.group.astype(str), c.coverage); ax[0].axhline(.9, color="r", ls="--")
     ax[0].set_ylim(0, 1); ax[0].set_title("Test coverage of 90% interval by predicted-price bucket")
     s = p.sample(min(8000, len(p)), random_state=0)

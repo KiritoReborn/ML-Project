@@ -111,10 +111,12 @@ def main() -> None:
     # target distribution
     sk_raw, sk_log = stats.skew(df["sale_price"]), stats.skew(df["y"])
     lam = np.nan
-    if df["sale_price"].nunique() > 1:
-        _, lam = stats.boxcox(df["sale_price"].sample(min(100_000, len(df)), random_state=0))
+    fit_prices = tr["sale_price"]
+    if fit_prices.nunique() > 1:
+        _, lam = stats.boxcox(fit_prices.sample(min(100_000, len(tr)), random_state=0))
     note(f"- Sale price: median ${df.sale_price.median():,.0f}, mean ${df.sale_price.mean():,.0f}, "
-         f"skewness raw={sk_raw:.2f}, log={sk_log:.2f}, Box-Cox lambda={lam:.3f} (≈0 ⇒ log transform justified)")
+         f"skewness raw={sk_raw:.2f}, log={sk_log:.2f}. Training-only Box-Cox lambda={lam:.3f} "
+         "(zero corresponds to the log transform).")
     fig, ax = plt.subplots(1, 2, figsize=(13, 4))
     sns.histplot(df["sale_price"].clip(upper=df.sale_price.quantile(.995)), bins=100, ax=ax[0])
     ax[0].set_title(f"Sale price (skew {sk_raw:.1f}, clipped at 99.5%)")
@@ -151,6 +153,12 @@ def main() -> None:
     hb = ax.hexbin(d["lon"], d["lat"], C=d["y"], reduce_C_function=np.median, gridsize=70, cmap="viridis")
     fig.colorbar(hb, label="median log price"); ax.set_title("Geographic price pattern (median log price)")
     save(fig, "price_map")
+    towns = d.groupby("township_name")["sale_price"].agg(["size", "median"]).query("size >= 30")
+    if not towns.empty:
+        low, high = towns["median"].idxmin(), towns["median"].idxmax()
+        note(f"- Among townships with at least 30 geocoded sales, pooled median prices range "
+             f"from ${towns.loc[low, 'median']:,.0f} in {low} to ${towns.loc[high, 'median']:,.0f} "
+             f"in {high}. Differences include the mix of properties and sale years.")
     fig, ax = plt.subplots(figsize=(8, 5))
     d2 = d.sample(min(50000, len(d)), random_state=0)
     ax.scatter(d2["dist_loop_km"], d2["y"], s=2, alpha=.2); ax.set_xlabel("distance to Loop (km)"); ax.set_ylabel("log price")
@@ -165,6 +173,10 @@ def main() -> None:
     save(fig, "outliers_relationships")
     note(f"- Extreme prices flagged (kept): low {int(df.flag_extreme_low.sum()):,}, high {int(df.flag_extreme_high.sum()):,}; "
          f"distressed (judicial / special-warranty) sales flagged: {int(df.flag_distressed.sum()):,} ({df.flag_distressed.mean():.1%})")
+    checks = pd.read_csv(METRICS / "parcel_consistency_checks.csv").groupby("check")[["eligible", "flagged"]].sum()
+    for check, counts in checks.iterrows():
+        note(f"- Parcel check `{check}` flagged {counts.flagged:,} of {counts.eligible:,} eligible "
+             "consecutive same-parcel observations, including 2014 warm-up records.")
 
     # multicollinearity
     num, _, _ = feature_lists()

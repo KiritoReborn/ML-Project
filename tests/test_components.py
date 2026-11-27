@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 
 from src.analysis.eda import morans_i
-from src.evaluation.metrics import classification_metrics, regression_metrics, smearing
+from src.evaluation.metrics import classification_metrics, ratio_metrics, regression_metrics, smearing
 from src.features.data_dictionary import describe
 from src.models.baselines import MedianBaseline, NeighbourhoodMedianBaseline
 from src.models.preprocessing import preprocessor
@@ -20,6 +20,39 @@ def test_regression_metrics_perfect_prediction():
     assert m["MedAPE"] == pytest.approx(0)
     assert m["R2"] == pytest.approx(1)
     assert m["within_10pct"] == 1.0
+
+
+def test_ratio_diagnostics_use_smeared_dollars():
+    actual = np.array([100_000, 200_000, 400_000])
+    predicted = np.array([150_000, 250_000, 400_000])
+    proxy = (actual + predicted / 1.25) / 2
+    prb = np.polyfit(np.log2(proxy), [0.2, 0.0, -0.2], 1)[0]
+    m = regression_metrics(np.log(actual), np.log(predicted / 2), smear=2)
+    assert m["median_ratio"] == pytest.approx(1.25)
+    assert m["COD"] == pytest.approx(40 / 3)
+    assert m["PRD"] == pytest.approx(1.25 / (800 / 700))
+    assert m["PRB"] == pytest.approx(prb)
+    assert np.isnan(ratio_metrics(actual[:1], predicted[:1])["PRB"])
+
+
+def test_booster_search_is_seeded_and_bounded():
+    from src.models.zoo import zoo
+
+    full, quick = zoo(), zoo(quick=True)
+    repeat = zoo()
+    absolute = {"LightGBM": ("objective", "regression_l1"), "XGBoost": ("objective", "reg:absoluteerror"),
+                "HistGradientBoosting": ("loss", "absolute_error"), "CatBoost": ("loss_function", "MAE")}
+    for name, count in [("LightGBM", 10), ("XGBoost", 6), ("HistGradientBoosting", 6), ("CatBoost", 3)]:
+        _, _, factory, grid = full[name]
+        assert len(grid) == len({tuple(sorted(params.items())) for params in grid}) == count
+        assert grid == repeat[name][3]
+        assert len(quick[name][3]) == 2
+        key, value = absolute[name]
+        assert any(p.get(key) == value for p in grid) and any(p.get(key) == value for p in quick[name][3])
+        for params in grid:
+            estimator = factory(**params)
+            assert all(estimator.get_params()[key] == value for key, value in params.items())
+    assert full["HistGradientBoosting"][2]().early_stopping is False
 
 
 def test_smearing_corrects_log_bias():
@@ -93,11 +126,14 @@ def test_every_model_fits_on_synthetic_data():
         assert p.shape == (n,) and np.isfinite(p).all(), name
 
 
-def test_latest_stats_falls_back_to_earlier_month():
+def test_serving_uses_exact_window_and_freezes_at_final_cutoff():
     from src.inference.predict import _latest_stats
     t = pd.DataFrame({"nbhd": ["a", "a", "b"], "mi": [10, 12, 11], "nbhd_med_logp_12m": [12.0, 12.5, 11.0]})
-    assert _latest_stats(t, "nbhd", "a", 15, "nbhd_")["nbhd_med_logp_12m"] == 12.5
-    assert _latest_stats(t, "nbhd", "a", 11, "nbhd_")["nbhd_med_logp_12m"] == 12.0
+    assert _latest_stats(t, "nbhd", "a", 12, "nbhd_")["nbhd_med_logp_12m"] == 12.5
+    assert np.isnan(_latest_stats(t, "nbhd", "a", 11, "nbhd_")["nbhd_med_logp_12m"])
+    # June 2023 is month 113 from January 2014. August's window ends in June.
+    t.loc[len(t)] = ["a", 115, 13.5]
+    assert _latest_stats(t, "nbhd", "a", 140, "nbhd_")["nbhd_med_logp_12m"] == 13.5
     assert np.isnan(_latest_stats(t, "nbhd", "b", 5, "nbhd_")["nbhd_med_logp_12m"])
 
 

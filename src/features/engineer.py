@@ -1,7 +1,7 @@
 """Feature engineering on data/interim/joined.parquet.
 
 Market statistics for a sale in month m use sales from months [m-13, m-2] only, and never sales
-after `history_end`. The tuning table uses the end of 2022 and the final table uses the
+after `history_end`; later sales reuse the last window ending at that cut-off. The tuning table uses the end of 2022 and the final table uses the
 end of June 2023 for refitting, calibration and testing.
 """
 from __future__ import annotations
@@ -40,7 +40,7 @@ def clean_values(df: pd.DataFrame) -> dict:
     report["char_yrblt"] = int(bad.sum())
     df.loc[bad, "char_yrblt"] = np.nan
     # outside the Cook County bounding box
-    bad = df["lat"].notna() & ~(df["lat"].between(41.45, 42.20) & df["lon"].between(-88.30, -87.50))
+    bad = (df["lat"].notna() | df["lon"].notna()) & ~(df["lat"].between(41.45, 42.20) & df["lon"].between(-88.30, -87.50))
     report["lat_lon_out_of_county"] = int(bad.sum())
     df.loc[bad, ["lat", "lon"]] = np.nan
     return report
@@ -68,9 +68,10 @@ def location_features(df: pd.DataFrame) -> None:
     for c in ["tax_tif_district_num", "tax_special_service_area_num",
               "econ_qualified_opportunity_zone_num", "econ_enterprise_zone_num",
               "econ_central_business_district_num"]:
-        district = df[c].astype("string").str.strip().str.lower()
-        known = district.notna() & ~district.isin(["", "unknown", "none", "null", "n/a"])
-        df[f"in_{c.removesuffix('_num')}"] = (~district.isin(["0", "0.0"])).where(known).astype(float)
+        # a number is recorded only for members: blank means "not a member" when that year's records carry
+        # the layer at all and the parcel record joined; otherwise membership is unknown
+        covered = df[c].notna().groupby(df["sale_date"].dt.year).transform("any") & df["lat"].notna()
+        df[f"in_{c.removesuffix('_num')}"] = df[c].notna().where(covered).astype(float)
     binary = dict.fromkeys(["true", "1", "1.0", "t", "yes"], 1.) | dict.fromkeys(
         ["false", "0", "0.0", "f", "no"], 0.)
     for source, name in [("env_flood_fema_sfha", "flood_fema_sfha"),
@@ -89,16 +90,20 @@ def temporal_features(df: pd.DataFrame) -> None:
     df["time_index_months"] = (df["sale_year"] - 2014) * 12 + df["sale_month"] - 1
 
 
+def frozen_window_month(history_end):
+    cutoff = pd.Timestamp(history_end)
+    return (cutoff.year - 2014) * 12 + cutoff.month - 1 + 2
+
+
 def _window_stats(hist: pd.DataFrame, key: str, prefix: str) -> pd.DataFrame:
     """Monthly rolling statistics per area using months [m-13, m-2]."""
     h = hist[[key, "mi", "logp", "ppsf"]].dropna(subset=[key])
-    months = range(h["mi"].min() + 2, h["mi"].max() + 40)
     out = []
     for area, g in h.groupby(key, sort=False):
         mi = g["mi"].to_numpy()
         order = np.argsort(mi)
         mi, lp, pp = mi[order], g["logp"].to_numpy()[order], g["ppsf"].to_numpy()[order]
-        for m in months:
+        for m in range(mi[0] + 2, mi[-1] + 14):
             a, b = np.searchsorted(mi, m - 13), np.searchsorted(mi, m - 1)  # [m-13, m-2]
             a6 = np.searchsorted(mi, m - 7)
             a3 = np.searchsorted(mi, m - 4)
@@ -125,9 +130,11 @@ def market_features(df: pd.DataFrame, history_end: str) -> pd.DataFrame:
     df["logp"] = np.log(df["sale_price"])
     df["ppsf"] = df["sale_price"] / df["char_bldg_sf"]
     hist = df[df["sale_date"].dt.normalize() <= pd.Timestamp(history_end)]
+    # sales after the cut-off carry forward the last full window instead of ageing out of it
+    df["stat_mi"] = np.minimum(df["mi"], frozen_window_month(history_end))
     for key, prefix in [("nbhd", "nbhd"), ("township_code", "town")]:
-        stats = _window_stats(hist, key, prefix)
-        df = df.merge(stats, on=[key, "mi"], how="left")
+        stats = _window_stats(hist, key, prefix).rename(columns={"mi": "stat_mi"})
+        df = df.merge(stats, on=[key, "stat_mi"], how="left")
     # previous sale of the same PIN (>= 30 days earlier, within history)
     h = hist[["pin", "sale_date", "logp"]].sort_values("sale_date")
     cur = df[["sale_id", "pin", "sale_date"]].copy()
@@ -138,8 +145,8 @@ def market_features(df: pd.DataFrame, history_end: str) -> pd.DataFrame:
     m["months_since_prev_sale"] = (m["sale_date"] - m["prev_date"]).dt.days / 30.44
     df = df.merge(m[["sale_id", "prev_logp", "months_since_prev_sale"]], on="sale_id", how="left")
     df["has_prev_sale"] = df["prev_logp"].notna().astype(int)
-    df["nbhd_rel_prev"] = df["prev_logp"] - df["nbhd_med_logp_12m"]  # current valuation window
-    return df.drop(columns=["mi", "logp", "ppsf"])
+    df["nbhd_rel_prev"] = df["prev_logp"] - df["nbhd_med_logp_12m"]  # area window used for this row
+    return df.drop(columns=["mi", "stat_mi", "logp", "ppsf"])
 
 
 FEATURE_GROUPS = {
@@ -191,11 +198,34 @@ def build_registry(df: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def parcel_consistency_checks(df: pd.DataFrame) -> pd.DataFrame:
+    """Review successive records of the same parcel without changing modelling inputs."""
+    fields = ["char_bldg_sf", "lat", "lon"]
+    prior = df.sort_values("sale_date").groupby("pin")[fields].shift().reindex(df.index)
+    area = df["char_bldg_sf"]
+    ratio = area.div(prior["char_bldg_sf"]).where((area > 0) & (prior["char_bldg_sf"] > 0))
+    factor = np.maximum(ratio, 1 / ratio)
+    km = haversine_km(df["lat"], df["lon"], prior["lat"], prior["lon"])
+    checks = [
+        ("repeat_parcel_area_ratio_within_5pct_of_sqft_per_sqm", factor,
+         factor.between(10.7639 * .95, 10.7639 * 1.05)),
+        ("repeat_parcel_coordinate_shift_over_1km", km, km > 1),
+    ]
+    evidence = []
+    for name, measure, flag in checks:
+        summary = pd.DataFrame({"year": df["sale_year"], "eligible": measure.notna(),
+                                "flagged": flag}).groupby("year").sum()
+        evidence.append(summary.assign(check=name).reset_index())
+    return pd.concat(evidence, ignore_index=True)
+
+
 def base_table(verbose: bool = True) -> pd.DataFrame:
     """Joined data + cleaned values + property/location/temporal features (no market history)."""
     df = pd.read_parquet(INTERIM / "joined.parquet").drop(
         columns=["macro_cpi", "macro_cpi_chg12m"], errors="ignore")
     df["pin_is_multiland"] = df["pin_is_multiland"].astype(str).str.lower().isin(["true", "1", "1.0"]).astype(int)
+    if verbose:
+        parcel_consistency_checks(df).to_csv(METRICS / "parcel_consistency_checks.csv", index=False)
     report = clean_values(df)
     if verbose:
         print("implausible values set to NaN:", report)

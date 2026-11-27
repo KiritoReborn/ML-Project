@@ -27,4 +27,5 @@ the [leakage audit](leakage_audit.md).
 - Persistent parcel ID (PIN) makes joins to building, location and proximity tables exact (no fuzzy address matching).
 - Approximately 490k screened single-/multi-family sales in 2015–2025 in the prior snapshot.
   The county reports that some non-arm's-length sales may survive screening. [Parcel Sales metadata](https://datacatalog.cookcountyil.gov/api/views/wvhk-k5uv.json).
-- The prior snapshot contained over 100 model features. Regenerate the registry to measure current coverage.
+- The prepared Kaggle input has no ACS columns. The feature registry records the building,
+  location, amenity, macro, calendar and market-history coverage available in this snapshot.

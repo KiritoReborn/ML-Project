@@ -13,9 +13,9 @@ timestamp. The checks below constrain recorded dates and tax years. Actual avail
 | Building characteristics | sqft, year built, rooms, baths, garage, basement, construction | **Included** | Assessor tax-year record for the sale year, falling back to year−1. Within-year corrections can arrive later. |
 | Property age | `age_at_sale = sale_year − year_built` | **Included** | Computed from sale date. |
 | Parcel location | lat/lon, township, neighbourhood, municipality, school district, zip | **Included** | Fixed geography; parcel-universe record for sale year (or year−1). |
-| Environmental / zoning-type flags | FEMA flood zone, First Street flood factor, airport noise, TIF/SSA/opportunity zone | **Included, with caveat** | Missing hazard values and district codes remain unknown. Layer publication dates may differ from tax years. |
+| Environmental / zoning-type flags | FEMA flood zone, First Street flood factor, airport noise, TIF/SSA/opportunity zone | **Included, with caveat** | Missing hazard values remain unknown. A blank district code means "not a member" when that year's records carry the layer, otherwise unknown. Layer publication dates may differ from tax years. |
 | Amenity distances | distance to CTA/Metra stop, park, lake, hospital, highway, etc. | **Included, with caveat** | Assessor proximity table per tax year (≤ sale year, fallback up to 2 years back). Data-year of some layers is newer than early sales (infrastructure is mostly static). |
-| Neighbourhood market statistics | `nbhd_med_logp_12m`, `town_med_ppsf_12m`, sales counts, growth | **Included, date-filtered** | Recorded sales in months [m−13, m−2], with a December 31, 2022 cutoff for tuning and June 30, 2023 cutoff for calibration and testing. |
+| Neighbourhood market statistics | `nbhd_med_logp_12m`, `town_med_ppsf_12m`, sales counts, growth | **Included, date-filtered** | Recorded sales in months [m−13, m−2], with a December 31, 2022 cutoff for tuning and June 30, 2023 cutoff for calibration and testing. Sales after a cutoff reuse the last window ending at that cutoff. |
 | Previous sale of the same property | `prev_logp`, `months_since_prev_sale` | **Included, date-filtered** | Same PIN, at least 30 days earlier and within the applicable history cutoff. |
 | Calendar / time | year, month, sin/cos, time index | **Included** | Known at sale date; captures inflation and seasonality. |
 | Macro indicators | 30y mortgage rate, Case-Shiller Chicago, FHFA HPI, Cook unemployment, Fed funds | **Included, lagged** | Previous month for the mortgage and Fed funds rates, two months for unemployment, three for Case-Shiller, and latest FHFA quarter ending at least three months before sale month. CPI level and change are excluded. |
@@ -24,6 +24,10 @@ timestamp. The checks below constrain recorded dates and tax years. Actual avail
 | Preprocessing (imputation, scaling, PCA, encoders) | — | **Fit on fitting rows only** | Implemented inside sklearn `Pipeline`. Final fit uses sampled 2015–22 and January–June 2023. |
 
 ## Remaining limitations
+
+Historical comparables use all eligible earlier recorded sales, including the 2014 warm-up
+and parcels outside the stratified estimator sample. Sampling limits the rows used to fit
+model parameters. It does not limit the historical transactions a valuer could look up.
 
 - **Source vintage (data #1).** CPI was removed because its lag could select values before
   publication. Remaining macro lags approximate release timing using the latest available
@@ -35,13 +39,16 @@ timestamp. The checks below constrain recorded dates and tax years. Actual avail
   the valuation date. Tax-year cutoffs provide no guarantee about publication or layer data year.
 - **Repeat PINs and frozen history (data #5).** The same PIN may appear in several splits. The
   results describe a mixture of previously observed and unseen properties. With the final cutoff
-  of June 2023, the 12-month comp window has aged out by August 2024. A pre-cutoff previous sale
-  can still be available.
+  of June 2023, later sales carry forward the window ending then, so neighbourhood statistics grow
+  stale in 2024–26 and are expected to lag the market. A pre-cutoff previous sale can still be
+  available.
 - **Previous-sale comparison (data #6).** `nbhd_rel_prev` subtracts the neighbourhood log-price
   median for the current valuation window from the parcel's previous log sale price. The window
   may include transactions that occurred after the previous sale.
-- **Serving inputs (model #2).** The app uses recent neighbourhood profiles, later sales history,
-  and carries market and macro values forward when monthly values are absent. Historical app
+- **Serving inputs (model #2).** The app uses neighbourhood profiles from the three years ending June 2023.
+  Market statistics use the same cutoff and missing-window rule as the benchmark. The app carries
+  macro values forward when monthly values are absent. The comparable-sales display can show later
+  records, which are excluded from predictor history. Historical app
   inputs can differ from benchmark inputs. The offline test and coverage scores describe the
   fixed-history benchmark.
 - **Spatial validation (model #7).** Grouped township folds mix development years. The full

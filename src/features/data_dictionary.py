@@ -24,7 +24,7 @@ AS_OF = {
     "location": "tax year = sale year (fallback: year before)",
     "amenity_distance": "latest year <= sale year, at most 2 years back",
     "temporal": "sale date",
-    "market_history": "sales in months m-13..m-2, recorded before the history cut-off",
+    "market_history": "sales in months m-13..m-2, recorded before the history cut-off; carried forward after it",
     "macro": "series-specific observation lag; latest available revision",
     "census": "ACS vintage = sale year - 2",
 }
@@ -88,6 +88,7 @@ def describe(feature: str, group: str, ftype: str) -> tuple[str, str]:
 
 
 def main() -> None:
+    DOCS.mkdir(parents=True, exist_ok=True)
     reg = pd.read_csv(PROCESSED / "feature_registry.csv")
     reg[["description", "unit"]] = [describe(f, g, t) for f, g, t in reg[["feature", "group", "type"]].values]
     reg["source"] = reg["group"].map(SOURCE)

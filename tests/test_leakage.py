@@ -44,12 +44,28 @@ def test_history_end_truncates_history():
     assert out.loc["s4", "nbhd_n_12m"] == 2
 
 
+def test_sales_after_cutoff_carry_the_last_window_forward():
+    df = _toy_sales()
+    df.loc[5, ["sale_date", "sale_year", "time_index_months"]] = [pd.Timestamp("2019-06-01"), 2019, 65]
+    out = market_features(df, history_end="2016-05-31").set_index("sale_id")
+    # long after the cut-off the window still ends at the cut-off, using only pre-cut-off sales
+    assert out.loc["s5", "nbhd_n_12m"] == 2
+    assert np.isclose(out.loc["s5", "nbhd_med_logp_12m"], np.log([100_000, 200_000]).mean())
+
+
 def test_previous_sale_only_past():
     df = _toy_sales()
     out = market_features(df, history_end="2030-12-31").set_index("sale_id")
     assert np.isclose(out.loc["s2", "prev_logp"], np.log(100_000))   # A sold before
     assert np.isnan(out.loc["s0", "prev_logp"])                      # first sale of A
     assert np.isclose(out.loc["s4", "prev_logp"], np.log(200_000))   # B
+
+
+def test_cutoff_with_no_recent_records_keeps_empty_window():
+    df = _toy_sales()
+    df.loc[5, ["sale_date", "sale_year", "time_index_months"]] = [pd.Timestamp("2020-01-01"), 2020, 72]
+    out = market_features(df, history_end="2019-12-31").set_index("sale_id")
+    assert np.isnan(out.loc["s5", "nbhd_med_logp_12m"])
 
 
 def test_asof_join_never_uses_future_tax_year():

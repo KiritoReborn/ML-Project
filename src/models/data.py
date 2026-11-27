@@ -6,7 +6,11 @@ import pandas as pd
 
 from src.config import CFG, PROCESSED, QUICK, SEED
 
-TRAIN_SAMPLE = 20_000 if QUICK else 100_000
+def training_sample_size(quick: bool) -> int:
+    return 20_000 if quick else 100_000
+
+
+TRAIN_SAMPLE = training_sample_size(QUICK)
 VAL_END = pd.Timestamp(f"{CFG['years']['val'][1]}-06-30")
 
 # features for the simple OLS baseline

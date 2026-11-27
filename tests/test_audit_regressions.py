@@ -28,16 +28,18 @@ def test_location_flags_preserve_unknowns():
     zoning = ["tax_tif_district_num", "tax_special_service_area_num",
               "econ_qualified_opportunity_zone_num", "econ_enterprise_zone_num",
               "econ_central_business_district_num"]
+    # rows: member, non-member, parcel record not joined, year without the layer
     df = pd.DataFrame({
-        "lat": [42.0] * 3, "lon": [-88.0] * 3, "chicago_community_area_name": [None] * 3,
-        "env_flood_fema_sfha": ["TRUE", False, None],
-        "env_ohare_noise_contour_no_buffer_bool": [1, "false", "unknown"],
-        **{c: [12, 0, None] for c in zoning},
+        "sale_date": pd.to_datetime(["2021-01-01"] * 3 + ["2016-01-01"]),
+        "lat": [42.0, 42.0, None, 42.0], "lon": [-88.0] * 4, "chicago_community_area_name": [None] * 4,
+        "env_flood_fema_sfha": ["TRUE", False, None, "unknown"],
+        "env_ohare_noise_contour_no_buffer_bool": [1, "false", "unknown", None],
+        **{c: ["12", None, None, None] for c in zoning},
     })
     engineer.location_features(df)
     for c in ["flood_fema_sfha", "ohare_noise_contour", *[f"in_{z[:-4]}" for z in zoning]]:
         assert df[c].iloc[:2].tolist() == [1, 0]
-        assert pd.isna(df[c].iloc[2])
+        assert df[c].iloc[2:].isna().all()
 
 
 def test_calibration_is_chronologically_separate_from_validation_and_test():
@@ -125,6 +127,33 @@ def test_representative_model_is_chosen_by_validation():
     assert benchmark.validation_winner(best, ["RandomForest", "DecisionTree"]) == "DecisionTree"
 
 
+def test_derived_classifier_aligns_saved_predictions_to_sales(monkeypatch, tmp_path):
+    from src.evaluation import classification
+
+    rows = pd.DataFrame({
+        "sale_id": ["t1", "v", "cheap", "expensive"], "split": ["train", "val", "test", "test"],
+        "sale_price": [100, 200, 110, 250], "sale_year": [2022, 2023, 2024, 2024],
+        "township_code": "1", "class": "203", "flag_distressed": False,
+    })
+    predictions = tmp_path / "predictions.parquet"
+    pd.DataFrame({"sale_id": ["expensive", "drift", "cheap"], "pred_Ridge": np.log([220, 300, 110])}
+                 ).to_parquet(predictions)
+
+    def load(split, n_train):
+        assert split == "test" and n_train == 100_000
+        return rows
+
+    monkeypatch.setattr(classification, "load", load)
+    monkeypatch.setattr(classification, "read_manifest", lambda *a: {"quick": False, "models": ["Ridge"]})
+    monkeypatch.setattr(classification, "feature_lists", lambda: ([], [], []))
+    monkeypatch.setattr(classification, "direct_classifiers", dict)
+    monkeypatch.setattr(classification, "TEST_PREDICTIONS", predictions)
+    monkeypatch.setattr(classification, "METRICS", tmp_path)
+    classification.main()
+    result = pd.read_csv(tmp_path / "classification_benchmark.csv").iloc[0]
+    assert result.threshold_usd == 175 and result.F1 == 1 and result.PR_AUC == 1
+
+
 def test_calibration_and_test_predictions_match_the_saved_final_fit(monkeypatch, tmp_path):
     dates = pd.to_datetime(["2022-04-01", "2022-08-01", "2023-05-01", "2023-08-01",
                             "2023-12-01", "2024-05-01", "2025-05-01"])
@@ -168,6 +197,7 @@ def test_calibration_and_test_predictions_match_the_saved_final_fit(monkeypatch,
     (2025, None, None, "Year built"),
     (2000, 100_000, "2025-01-01", "Previous sale date"),
     (2000, 100_000, "2024-05-03", "Previous sale date"),
+    (2000, 100_000, "2024-01-01", "history cutoff"),
     (2000, 0, "2024-04-01", "Previous sale price"),
     (2000, -1, "2024-04-01", "Previous sale price"),
     (2000, 100_000, None, "Previous sale date"),
@@ -176,3 +206,42 @@ def test_shared_inference_rejects_invalid_dates_and_prices(year, price, date, er
     with pytest.raises(ValueError, match=error):
         build_row("any", pd.Timestamp("2024-06-01"), 1000, 3000, year, 2, 4, 1, 1, "203",
                   prev_sale_price=price, prev_sale_date=pd.Timestamp(date) if date else None)
+
+
+def test_sparse_app_row_preserves_missingness_and_absent_registry_fields(monkeypatch):
+    from src.inference import predict
+
+    monkeypatch.setattr(predict, "feature_lists", lambda: (
+        ["char_bldg_sf", "miss_char_bldg_sf", "age_at_sale", "unexpected_number"], ["class"], []))
+    monkeypatch.setattr(predict, "store", lambda: {
+        "profile": pd.DataFrame({"township_code": ["1"]}, index=["a"]),
+        "nbhd_mkt": pd.DataFrame(columns=["nbhd", "mi", "nbhd_med_logp_12m"]),
+        "town_mkt": pd.DataFrame(columns=["township_code", "mi"]),
+        "macro": pd.DataFrame(),
+    })
+    x = build_row("a", pd.Timestamp("2025-06-01"), *[np.nan] * 7, "203")
+    assert x.loc[0, "miss_char_bldg_sf"] == 1
+    assert x.loc[0, ["char_bldg_sf", "age_at_sale", "unexpected_number"]].isna().all()
+
+
+def test_artifact_fingerprint_survives_transfer_but_detects_same_size_edit(tmp_path):
+    import os
+    data = tmp_path / "data"
+    marker = tmp_path / "manifest.json"
+    data.write_bytes(b"abcd")
+    config.publish_manifest(marker, [data])
+    os.utime(data, (100000000, 100000000))
+    config.read_manifest(marker, [data])
+    data.write_bytes(b"efgh")
+    with pytest.raises(RuntimeError):
+        config.read_manifest(marker)
+
+
+def test_parcel_quality_checks_use_adjacent_dated_records_and_both_conversion_directions():
+    df = pd.DataFrame({"sale_year": [2020, 2018, 2019, 2020],
+                       "sale_date": pd.to_datetime(["2020-01-01", "2018-01-01", "2019-01-01", "2020-03-01"]),
+                       "pin": ["a", "a", "a", "b"], "char_bldg_sf": [1076, 1076, 100, 200],
+                       "lat": [41.9, 41.8, 41.9, 41.8], "lon": [-87.6] * 4}, index=[9, 3, 7, 4])
+    checks = engineer.parcel_consistency_checks(df).groupby("check")[["eligible", "flagged"]].sum()
+    assert checks.loc["repeat_parcel_area_ratio_within_5pct_of_sqft_per_sqm"].tolist() == [2, 2]
+    assert checks.loc["repeat_parcel_coordinate_shift_over_1km"].tolist() == [2, 1]

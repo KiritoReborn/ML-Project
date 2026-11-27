@@ -11,6 +11,24 @@ def smearing(resid_log: np.ndarray) -> float:
     return float(np.mean(np.exp(resid_log)))
 
 
+def ratio_metrics(y: np.ndarray, pred: np.ndarray) -> dict:
+    """IAAO 2013 ratio diagnostics for positive observed and predicted dollar prices."""
+    ratio = pred / y
+    median = float(np.median(ratio))
+    relative_deviation = (ratio - median) / median
+    log_value = np.log2(0.5 * (y + pred / median))
+    centered = log_value - log_value.mean()
+    # An intercept is implicit in the centering. PRB is undefined at a constant value proxy.
+    prb = np.nan
+    if np.ptp(log_value) > 4 * np.finfo(float).eps * np.max(np.abs(log_value)):
+        prb = float(np.sum(centered * (relative_deviation - relative_deviation.mean()))
+                    / np.sum(centered ** 2))
+    return {"median_ratio": median,
+            "COD": float(100 * np.mean(np.abs(relative_deviation))),
+            "PRD": float(ratio.mean() / (pred.sum() / y.sum())),
+            "PRB": prb}
+
+
 def regression_metrics(y_log: np.ndarray, pred_log: np.ndarray, smear: float = 1.0) -> dict:
     y, p = np.exp(y_log), np.exp(pred_log) * smear
     ape = np.abs(p - y) / y
@@ -23,6 +41,7 @@ def regression_metrics(y_log: np.ndarray, pred_log: np.ndarray, smear: float = 1
         "MedAPE": float(np.median(ape)),
         "MAPE": float(np.mean(ape)),
         "within_10pct": float(np.mean(ape <= 0.10)),
+        **ratio_metrics(y, p),
         "log_RMSE": float(np.sqrt(mean_squared_error(y_log, pred_log))),
         "log_MAE": mean_absolute_error(y_log, pred_log),
         "log_R2": r2_score(y_log, pred_log),
