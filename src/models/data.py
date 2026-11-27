@@ -6,7 +6,12 @@ import pandas as pd
 
 from src.config import CFG, PROCESSED, QUICK, SEED
 
-TRAIN_SAMPLE = 20_000 if QUICK else 200_000  # stratified, see docs/decisions.md
+def training_sample_size(quick: bool) -> int:
+    return 20_000 if quick else 100_000
+
+
+TRAIN_SAMPLE = training_sample_size(QUICK)
+VAL_END = pd.Timestamp(f"{CFG['years']['val'][1]}-06-30")
 
 # features for the simple OLS baseline
 CORE = ["log_bldg_sf", "log_land_sf", "age_at_sale", "age_sq", "baths_total", "char_beds",
@@ -28,14 +33,23 @@ def feature_lists(exclude_groups: tuple[str, ...] = (), exclude: tuple[str, ...]
     return num, cat_low, cat_high
 
 
-def split_of(year: pd.Series) -> pd.Series:
+def split_of(date: pd.Series) -> pd.Series:
     y = CFG["years"]
+    year = date.dt.year
+    day = date.dt.normalize()
     out = pd.Series("drop", index=year.index)
     out[year.between(*y["train"])] = "train"
-    out[year.between(*y["val"])] = "val"
+    val_year = year.between(*y["val"])
+    out[val_year & (day <= VAL_END)] = "val"
+    out[val_year & (day > VAL_END)] = "cal"
     out[year.between(*y["test"])] = "test"
     out[year.between(*y["drift"])] = "drift"
     return out
+
+
+def price_deciles(prices: pd.Series) -> pd.Series:
+    # All equal prices yield no cutpoints and belong to one bin.
+    return pd.qcut(prices, 10, labels=False, duplicates="drop").fillna(0).astype(int) + 1
 
 
 def stratified_train_sample(df: pd.DataFrame, n: int = TRAIN_SAMPLE) -> pd.Index:
@@ -43,14 +57,20 @@ def stratified_train_sample(df: pd.DataFrame, n: int = TRAIN_SAMPLE) -> pd.Index
     tr = df[df["split"] == "train"]
     if len(tr) <= n:
         return tr.index
-    dec = pd.qcut(tr["sale_price"], 10, labels=False, duplicates="drop")
-    strata = (tr["sale_year"].astype(str) + "_" + tr["township_code"].astype(str) + "_"
-              + tr["is_multifamily"].astype(str) + "_" + dec.astype(str))
-    frac = n / len(tr)
-    idx = (tr.groupby(strata, group_keys=False)
-             .apply(lambda g: g.sample(max(1, int(round(len(g) * frac))), random_state=SEED))
-             .index)
-    return idx
+    dec = price_deciles(tr["sale_price"])
+    strata = tr.groupby([tr["sale_year"], tr["township_code"], tr["is_multifamily"], dec],
+                         dropna=False).ngroup()
+    sizes = strata.value_counts().sort_index()
+    if len(sizes) > n:
+        budget = pd.Series(1, index=sizes.sample(n, weights=sizes, random_state=SEED).index)
+    else:
+        # Reserve one per stratum, then apportion remaining capacity by largest remainder.
+        quota = (sizes - 1) * (n - len(sizes)) / (len(tr) - len(sizes))
+        budget = quota.astype(int) + 1
+        remainder = (quota % 1).nlargest(n - int(budget.sum())).index
+        budget.loc[remainder] += 1
+    shuffled = strata.sample(frac=1, random_state=SEED)
+    return shuffled.index[shuffled.groupby(shuffled).cumcount() < shuffled.map(budget)]
 
 
 def prepare(df: pd.DataFrame) -> pd.DataFrame:
@@ -64,12 +84,12 @@ def prepare(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-def load(which: str = "val", sample: bool = True) -> pd.DataFrame:
-    """Load model_table_{which}; 'val' has market history up to 2022, 'test' up to 2023."""
+def load(which: str = "val", sample: bool = True, n_train: int = TRAIN_SAMPLE) -> pd.DataFrame:
+    """Load the tuning or final table with its associated market-history cutoff."""
     df = pd.read_parquet(PROCESSED / f"model_table_{which}.parquet")
-    df["split"] = split_of(df["sale_year"])
+    df["split"] = split_of(df["sale_date"])
     df = prepare(df[df["split"] != "drop"].copy())
     if sample:
-        keep = stratified_train_sample(df).union(df.index[df["split"] != "train"])
+        keep = stratified_train_sample(df, n_train).union(df.index[df["split"] != "train"])
         df = df.loc[keep]
     return df

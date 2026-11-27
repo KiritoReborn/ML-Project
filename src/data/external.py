@@ -23,7 +23,6 @@ FRED_SERIES = {
     "ATNHPIUS16984Q": "FHFA all-transactions HPI, Chicago-Naperville-Elgin MSA, quarterly",
     "CHXRSA": "S&P CoreLogic Case-Shiller Chicago home price index, SA, monthly",
     "ILCOOK1URN": "Unemployment rate, Cook County IL, monthly NSA",
-    "CPIAUCSL": "CPI all urban consumers, monthly SA",
     "FEDFUNDS": "Effective federal funds rate, monthly",
 }
 

@@ -1,0 +1,21 @@
+{
+  "candidate": "LGBM_XGB_blend",
+  "development_MAE": 71696.28566492003,
+  "features": 102,
+  "original_features": 102,
+  "added_features": 0,
+  "spec": [
+    [
+      "lgbm_abs",
+      "xgb_sq"
+    ],
+    "full",
+    "rolling",
+    ""
+  ],
+  "smoke": false,
+  "history_and_matrix_s": {
+    "2022": 83.44123024100003,
+    "2023H1": 85.41843134999999
+  }
+}

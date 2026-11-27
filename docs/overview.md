@@ -4,28 +4,35 @@ Predict the sale price of single-family and small multi-family homes from buildi
 characteristics, location, amenity access, recent local market activity and macro conditions,
 at the moment of sale. Also flag sales whose price differs sharply from the model's valuation.
 
+The app's selected model is the 102-input LightGBM–XGBoost blend. It uses rolling sales
+history and its own calibrated range. The tables below describe the broader benchmark
+pipeline. [Final model results](../reports/hybrid_results.md)
+
 ## Scope
 - **Sales:** Cook County Assessor recorded sales, 2015–2026, classes 202–212, 234, 278, 295
   (condominiums excluded: their characteristics come from a different, much sparser table).
-- **Cleaning:** arm's-length sales only (≥ $10,000, warranty-type deeds, single parcel, no
+- **Cleaning:** screened residential sales (≥ $10,000, warranty-type deeds, single parcel, no
   duplicate recordings, no land-only sales). Extreme and distressed sales are kept and flagged.
+  Some surviving transactions may be non-arm's-length.
   Counts per step: `reports/cleaning_funnel.md`.
-- **Size:** 548k cleaned sales → 505k modelling rows; 139 candidate features, of which
-  ~129 are non-empty and used (`docs/data_dictionary.csv`).
+- **Size:** the prepared snapshot contains 505,335 modelling sales and 137 usable features.
+  Additional 2014 sales supply history for the first modelling year. The feature registry
+  and generated EDA summary give the feature decisions and split counts for each run.
 
 ## Approach
 | Step | What | Where |
 |---|---|---|
 | Joins | Building, location and amenity tables joined on PIN + latest tax year ≤ sale year | `src/data/build_dataset.py` |
 | Features | Building, location, amenity distances, calendar, prior-sales market statistics, lagged macro | `src/features/engineer.py` |
-| Target | log(sale price); predictions back-transformed with Duan smearing | `src/evaluation/metrics.py` |
-| Splits | train 2015–22 · val 2023 · test 2024–25 · drift 2026 | `src/models/data.py` |
+| Target | log(sale price); Duan smearing for fitted regressions and raw back-transformation for the two median baselines | `src/evaluation/metrics.py` |
+| Splits | train 2015–22 · val Jan–Jun 2023 · cal Jul–Dec 2023 · test 2024–25 · drift 2026 | `src/models/data.py` |
 | Preprocessing | median / iterative imputation, one-hot (low cardinality), frequency encoding (high cardinality), scaling — fit on train only | `src/models/preprocessing.py` |
 | Baselines | global median, neighbourhood median of prior sales, OLS on core features | `src/models/baselines.py` |
 | Models | Ridge, Lasso, Decision Tree, Random Forest, AdaBoost, Gradient Boosting, HistGradientBoosting, XGBoost, LightGBM, CatBoost; PCA with vs without | `src/models/zoo.py`, `benchmark.py` |
 | Evaluation | $ and log metrics, tail errors, top-quartile classification, walk-forward by year, township-grouped CV | `src/evaluation/` |
-| Analyses | EDA, feature-group ablation and selection, error analysis by segment, permutation importance / SHAP / PDP | `src/analysis/` |
-| Valuation range | 90% range from validation residual quantiles per predicted-price decile; over/under-valuation flags | `src/analysis/discrepancy.py` |
+| Marked analyses | B compares observed and predicted values, including high-price sales. C compares accuracy, fit time, prediction time and size. E compares errors across segments. | `src/analysis/`, `reports/results_digest.md` |
+| Supporting analyses | A covers ablation and feature selection. F covers permutation importance, SHAP, partial dependence and ICE. | `src/analysis/` |
+| Valuation range | Nominal 90% range from separate calibration residuals of the saved model, by predicted-price bucket | `src/analysis/discrepancy.py` |
 | App | Streamlit: valuation with range, model comparison, explanation, comparable sales, flag explorer, analysis gallery | `app/` |
 
 Design choices and their reasons: `docs/decisions.md`. Leakage controls: `docs/leakage_audit.md`.
@@ -44,8 +51,9 @@ Design choices and their reasons: `docs/decisions.md`. Leakage controls: `docs/l
 | Ablation, error analysis, explainability | ☑ |
 | Valuation ranges and flags | ☑ |
 | App with trained models | ☑ |
+| Full hybrid comparison and Streamlit serving check | ☑ |
 | Results summary (`reports/results_digest.md`) | ☑ |
 | Report and slides | ☐ |
 
 ## Open questions
-- Optional: Census ACS tract features need a free `CENSUS_API_KEY`; without it the census group is skipped.
+- The prepared snapshot contains no optional ACS tract features. Its neighbourhood inputs come from assessor geography, proximity and prior sales. Adding ACS would require matching the tract geography and verifying the release date for each vintage.

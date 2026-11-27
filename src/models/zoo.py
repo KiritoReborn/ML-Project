@@ -7,6 +7,7 @@ from sklearn.decomposition import PCA
 from sklearn.ensemble import (AdaBoostRegressor, GradientBoostingRegressor,
                               HistGradientBoostingRegressor, RandomForestRegressor)
 from sklearn.linear_model import Lasso, LinearRegression, Ridge
+from sklearn.model_selection import ParameterSampler
 from sklearn.pipeline import Pipeline
 from sklearn.tree import DecisionTreeRegressor
 from xgboost import XGBRegressor
@@ -24,6 +25,15 @@ def xgb_device() -> dict:
 
 def catboost_device() -> dict:
     return {"task_type": "GPU", "devices": "0"} if gpu_available() else {"thread_count": -1}
+
+
+def _booster_grid(quick: bool, quick_params: dict, full_params: dict,
+                  search_space: dict, trials: int) -> list[dict]:
+    if quick:
+        return [quick_params]
+    # Keep the first setting from the previous benchmark as a reference.
+    sampled = ParameterSampler(search_space, n_iter=trials - 1, random_state=SEED)
+    return [full_params, *(full_params | params for params in sampled)]
 
 
 def zoo(quick: bool = False) -> dict:
@@ -57,23 +67,45 @@ def zoo(quick: bool = False) -> dict:
                                 random_state=SEED, subsample=0.5, max_features=0.3, **k),
                              [{"n_estimators": 50 if q else 300, "max_depth": 6, "learning_rate": 0.1}]),
         "HistGradientBoosting": ("full", False, lambda **k: HistGradientBoostingRegressor(
-                                    random_state=SEED, **k),
-                                 [{"max_iter": 100 if q else 800, "learning_rate": 0.05, "max_leaf_nodes": leaf}
-                                  for leaf in ([31] if q else [31, 127])]),
+                                    random_state=SEED, early_stopping=False, **k),
+                                 _booster_grid(q, {"max_iter": 100, "learning_rate": 0.05, "max_leaf_nodes": 31},
+                                               {"max_iter": 800, "learning_rate": 0.05, "max_leaf_nodes": 31},
+                                               {"learning_rate": [0.025, 0.075, 0.1], "max_leaf_nodes": [31, 63, 127],
+                                                "min_samples_leaf": [20, 40, 80], "max_features": [0.65, 0.85, 1.0],
+                                                "l2_regularization": [0.0, 0.1, 1.0]}, 5)
+                                 + [{"loss": "absolute_error", "max_iter": 100 if q else 800,
+                                     "learning_rate": 0.05, "max_leaf_nodes": 31 if q else 127}]),
         "XGBoost": ("full", False, lambda **k: XGBRegressor(
-                       tree_method="hist", random_state=SEED, subsample=0.8,
-                       colsample_bytree=0.7, **xgb_device(), **k),
-                    [{"n_estimators": 100 if q else 1200, "learning_rate": 0.05, "max_depth": d,
-                      "min_child_weight": 5} for d in ([6] if q else [6, 9])]),
+                       tree_method="hist", random_state=SEED, **xgb_device(),
+                       **({"subsample": 0.8, "colsample_bytree": 0.7} | k)),
+                    _booster_grid(q, {"n_estimators": 100, "learning_rate": 0.05, "max_depth": 6,
+                                      "min_child_weight": 5},
+                                  {"n_estimators": 1200, "learning_rate": 0.05, "max_depth": 6,
+                                   "min_child_weight": 5},
+                                  {"learning_rate": [0.025, 0.075, 0.1], "max_depth": [4, 5, 6, 7, 8],
+                                   "min_child_weight": [3, 8, 16], "subsample": [0.65, 0.8, 1.0],
+                                   "reg_lambda": [0.5, 1.0, 4.0]}, 5)
+                    + [{"objective": "reg:absoluteerror", "n_estimators": 100 if q else 1200,
+                        "learning_rate": 0.05, "max_depth": 6 if q else 8, "min_child_weight": 5}]),
         "LightGBM": ("full", False, lambda **k: LGBMRegressor(
-                        random_state=SEED, n_jobs=-1, subsample=0.8, subsample_freq=1,
-                        colsample_bytree=0.7, verbose=-1, **k),
-                     [{"n_estimators": 100 if q else 1500, "learning_rate": 0.05, "num_leaves": leaf,
-                       "min_child_samples": 30} for leaf in ([63] if q else [63, 255])]),
+                        random_state=SEED, n_jobs=-1, subsample_freq=1, verbose=-1,
+                        **({"subsample": 0.8, "colsample_bytree": 0.7} | k)),
+                     _booster_grid(q, {"n_estimators": 100, "learning_rate": 0.05, "num_leaves": 63,
+                                       "min_child_samples": 30},
+                                   {"n_estimators": 1500, "learning_rate": 0.05, "num_leaves": 63,
+                                    "min_child_samples": 30},
+                                   {"learning_rate": [0.025, 0.075, 0.1], "num_leaves": [31, 63, 95, 127],
+                                    "min_child_samples": [20, 40, 80, 120], "subsample": [0.65, 0.8, 1.0],
+                                    "reg_lambda": [0.0, 0.5, 2.0, 8.0]}, 9)
+                     + [{"objective": "regression_l1", "n_estimators": 100 if q else 800,
+                         "learning_rate": 0.05, "num_leaves": 63 if q else 127,
+                         "min_child_samples": 30 if q else 20}]),
         "CatBoost": ("full", False, lambda **k: CatBoostRegressor(
                         random_seed=SEED, verbose=0, allow_writing_files=False, **catboost_device(), **k),
                      [{"iterations": 100 if q else 1500, "learning_rate": 0.08, "depth": d}
-                      for d in ([6] if q else [6, 8])]),
+                      for d in ([6] if q else [6, 8])]
+                     + [{"loss_function": "MAE", "iterations": 100 if q else 1500, "learning_rate": 0.08,
+                         "depth": 6 if q else 8}]),
     }
 
 

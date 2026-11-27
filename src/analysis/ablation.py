@@ -15,8 +15,8 @@ from lightgbm import LGBMRegressor
 from sklearn.inspection import permutation_importance
 from sklearn.pipeline import Pipeline
 
-from src.config import FIGS, METRICS, QUICK, SEED
-from src.models.benchmark import fit_eval
+from src.config import FIGS, METRICS, QUICK, SEED, TUNING_MANIFEST, read_manifest
+from src.models.benchmark import TUNING_FILES, fit_eval
 from src.models.data import feature_lists, load, registry
 from src.models.preprocessing import preprocessor
 from src.models.zoo import make_pipeline, zoo
@@ -26,6 +26,7 @@ MODELS = ["Ridge", "Lasso", "DecisionTree", "RandomForest", "AdaBoost", "Gradien
 
 
 def main() -> None:
+    read_manifest(TUNING_MANIFEST, TUNING_FILES)
     best = json.loads((METRICS / "best_params.json").read_text())
     df = load("val")
     n = 10_000 if QUICK else 60_000

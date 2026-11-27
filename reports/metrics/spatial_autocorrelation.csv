@@ -1,2 +1,2 @@
 level,n_units,k_neighbours,morans_I,p_value_perm,corr_y_prior_nbhd_median
-neighbourhood median log price (train),831,8,0.7980511536744461,0.005,0.8373836277150816
+neighbourhood median log price (train),831,8,0.7980511536744461,0.005,0.8369481238463276

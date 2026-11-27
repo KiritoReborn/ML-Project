@@ -1,9 +1,15 @@
 # Real Estate Price Prediction
 
+The final predictor is an equal-weight **LightGBM–XGBoost blend** with 102 original inputs
+and rolling sales history. The full private Kaggle run selected it on chronological validation,
+then fitted on 396,105 sales. On 73,756 later sales it achieved **$81,578 mean absolute error**,
+**13.75% median absolute percentage error**, and **89.69% observed coverage** for its nominal
+90% prediction range. [Final results](reports/hybrid_results.md) · [Bundle retrieval and verification](reports/hybrid_kaggle.md)
+
 Hedonic valuation of residential property sales (2015–2026) from public assessor records, with
 building characteristics, parcel location, amenity distances and lagged FRED macro series.
 Models range from neighbourhood-median and OLS baselines to Random Forest and six boosting libraries,
-evaluated on a strict chronological split with leakage-safe features. A Streamlit app serves the
+evaluated on chronological splits with documented availability limits. A Streamlit app serves the
 trained models with a calibrated price range, model comparison, SHAP explanations and comparable sales.
 
 Overview and status: [docs/overview.md](docs/overview.md) · design decisions: [docs/decisions.md](docs/decisions.md)
@@ -29,6 +35,11 @@ pytest -q tests
 ```
 Data are not in Git. Every downloaded file is logged with its URL, query, row count and SHA-256 in
 `data/manifests/sources.csv`.
+The app validates the completed benchmark, interval and feature-store manifests against their
+input and output files. Keep the generated data and outputs together. After rebuilding the
+features, rerun the stages from `benchmark` before reopening the app.
+
+For the prepared-data GPU run, build the private code dataset and kernel locally with the [Kaggle runner](kaggle/README.md). Its run status records resumable stage checkpoints.
 
 ## Data
 Residential sales from the Cook County Assessor (Illinois) open-data portal, joined with the
@@ -39,10 +50,13 @@ macro series. Single-family and small multi-family homes, 2015–2026. Sources a
 ## Splits
 | Split | Sales | Use |
 |---|---|---|
-| train | 2015–2022 (200k stratified sample) | fitting |
-| val | 2023 | tuning, model selection, interval calibration |
-| test | 2024–2025 | final reporting (final models refit on 2015–2023) |
+| train | 2015–2022 (up to 100,000 stratified rows) | fit tuning candidates and final models |
+| val | January–June 2023 | tune and select models, then add these rows to the final fit |
+| cal | July–December 2023 | calibrate the interval on predictions from the saved final fit |
+| test | 2024–2025 | final reporting |
 | drift | 2026 (partial) | drift check |
+
+2014 sales supply market-history warm-up. Development walk-forward scoring ends in 2022.
 
 ## Repository layout
 ```

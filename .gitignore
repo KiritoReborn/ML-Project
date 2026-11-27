@@ -16,6 +16,7 @@ data/manifests/log_*.txt
 
 # large regenerable artifacts
 artifacts/models/
+artifacts/hybrid-v1/
 artifacts/feature_store/
 *.joblib
 *.parquet

@@ -2,6 +2,8 @@
 """
 from __future__ import annotations
 
+import json
+
 import joblib
 import matplotlib
 matplotlib.use("Agg")
@@ -12,7 +14,8 @@ import seaborn as sns
 import shap
 from sklearn.inspection import partial_dependence, permutation_importance
 
-from src.config import FIGS, METRICS, MODELS, QUICK, SEED
+from src.config import FIGS, METRICS, MODELS, QUICK, RUN_MANIFEST, SEED, read_manifest
+from src.models.benchmark import validation_winner
 from src.models.data import load, registry
 
 PDP_FEATURES = {"char_bldg_sf": +1, "age_at_sale": -1, "dist_loop_km": -1, "prox_lake_michigan_km": -1,
@@ -20,11 +23,12 @@ PDP_FEATURES = {"char_bldg_sf": +1, "age_at_sale": -1, "dist_loop_km": -1, "prox
 
 
 def main() -> None:
+    run = read_manifest(RUN_MANIFEST)
     df = load("test")
     te = df[df["split"] == "test"]
-    S = te.sample(1000 if QUICK else 5000, random_state=SEED)
-    arts = {f.stem: joblib.load(f) for f in sorted(MODELS.glob("*.joblib"))}
-    arts = {k: v for k, v in arts.items() if k not in ("Median", "NbhdMedian")}
+    S = te.sample(min(1000 if QUICK else 5000, len(te)), random_state=SEED)
+    arts = {name: joblib.load(MODELS / f"{name}.joblib") for name in run["models"]
+            if name not in ("Median", "NbhdMedian")}
     cols = next(iter(arts.values()))["features"]
     reg = registry().set_index("feature")
 
@@ -51,10 +55,9 @@ def main() -> None:
     fig.savefig(FIGS / "F_group_importance.png", dpi=120); plt.close(fig)
 
     # SHAP
-    bench = pd.read_csv(METRICS / "benchmark_test.csv")
+    best = json.loads((METRICS / "best_params.json").read_text())
     shap_ok = ["LightGBM", "XGBoost", "CatBoost", "RandomForest", "GradientBoosting", "DecisionTree"]
-    bench = bench[(bench.split == "test") & bench.model.isin(shap_ok)].sort_values("MAE")
-    best_tree = bench.iloc[0]["model"]
+    best_tree = validation_winner(best, shap_ok)
     shap_top = {}
     for name in [best_tree] + [m for m in ["RandomForest", "XGBoost"] if m != best_tree]:
         pipe = arts[name]["pipeline"]
@@ -128,7 +131,7 @@ def main() -> None:
     # individual conditional expectation for the best tree model: is the average effect shared?
     ice_feats = [f for f in ["char_bldg_sf", "age_at_sale", "dist_loop_km"] if f in cols]
     fig, axes = plt.subplots(1, len(ice_feats), figsize=(6 * len(ice_feats), 4.5), squeeze=False)
-    Q = P.sample(300, random_state=2)
+    Q = P.sample(min(300, len(P)), random_state=2)
     for ax, f in zip(axes[0], ice_feats):
         Qf = Q.dropna(subset=[f])
         if len(Qf) < 20:

@@ -36,6 +36,9 @@ class NeighbourhoodMedianBaseline(BaseEstimator, RegressorMixin):
         return np.where(np.isnan(p), self.m_, p)
 
 
+MEDIAN_BASELINES = (MedianBaseline, NeighbourhoodMedianBaseline)
+
+
 def core_preprocessor() -> ColumnTransformer:
     return ColumnTransformer([("num", Pipeline([("i", SimpleImputer(strategy="median")),
                                                 ("s", StandardScaler())]), CORE)])

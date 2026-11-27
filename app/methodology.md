@@ -5,27 +5,54 @@
 - **Location:** Assessor parcel universe (coordinates, township, neighbourhood, school district, flood/noise
   layers) and parcel proximity table (distances to CTA/Metra, lake, roads, etc.).
 - **Market context:** FRED – 30-year mortgage rate, Case-Shiller Chicago, FHFA Chicago HPI, Cook County
-  unemployment, CPI, Fed funds – each lagged by its publication delay.
+  unemployment and Fed funds. Observation lags approximate availability, using the latest revisions.
 
 ### Cleaning
 Sales below $10,000, non-warranty deeds (quit-claim, executor…), multi-parcel sales, duplicate recordings and
 land-only sales are removed. Extreme prices and distressed sales (judicial / special-warranty deeds) are kept
-and flagged.
+and flagged. Screening can retain non-arm's-length transactions.
 
 ### Model
-- Target: log(sale price); predictions are converted back to dollars with a smearing correction.
-- Train 2015–2022, validation 2023 (tuning and interval calibration), test 2024–2025, 2026 as drift check.
-  The deployed models were refit on 2015–2023.
-- Neighbourhood statistics only use sales recorded at least one full month before the valuation month.
+- Target: log(sale price). Fitted regressions use a smearing correction. Median baselines use their
+  raw back-transformed predictions.
+- Training uses historical sales from 2015–2022, with January–June 2023 used for validation.
+  After model selection, the serving fit includes January–June 2023. Holdout results use 2024–25,
+  with partial 2026 shown separately as a drift check. The app identifies the fit and flags quick runs.
+- The hybrid study selects a model on pooled development MAE for 2022 and January–June 2023. The final
+  fit and calibration are separate. The app uses the selected hybrid model when a verified full bundle
+  is available, followed by the compact model and then the benchmark model as fallbacks.
+- Hybrid history uses recorded sale dates plus the lag shown in Valuation as a proxy for when sales
+  become available. Area summaries use completed months of estimated availability. An optional 14-digit
+  parcel PIN lets the model look up an eligible prior sale. The bundle's snapshot and any selected
+  freeze date limit the history available to the model.
+- Earlier compact and benchmark models use market features frozen at June 30, 2023. Their scores and
+  explanation charts are labelled by model. The FRED series above belong to earlier benchmark experiments.
+
+### Benchmark diagnostics
+PPE10 is the share of predictions within 10% of the sale price. Ratio diagnostics use predicted
+value divided by sale price. The median ratio measures valuation level, COD measures spread in
+percent, and PRD compares the mean ratio with the price-weighted ratio. PRB is the 2013 IAAO
+slope describing the change in ratios relative to their median per doubling of the value proxy.
 
 ### Price range
-The 90% range is the 5th–95th percentile of 2023 validation errors for homes with a similar predicted
-price. Its actual coverage on 2024–25 sales is shown below.
+The nominal 90% range uses the 5th and 95th percentiles of July–December 2023 log residuals from the
+same fitted model used for testing and serving. Sparse predicted-price buckets use pooled residuals.
+The table below lets you check the share of observed prices inside the range and the median width
+in dollars for 2024–25 test sales and partial 2026 drift sales. Use the breakdown to inspect coverage
+by predicted price and township. Coverage varies across periods and groups. Use sample counts when
+interpreting small groups.
 
 ### Limitations
 - Characteristics are the assessor's records, not an inspection; renovations and interior condition are
   mostly invisible to the model.
 - Some location layers (flood, amenity distances) are only published for recent years and are treated as
   static.
-- Prices are nominal; valuations far outside 2015–2026 are not supported.
-- Comparable sales are shown with coordinates rounded to ~100 m.
+- Prices are nominal US dollars. The interface supports valuation dates from July 2023 to December 2026.
+- Neighbourhood profiles summarize the three years ending June 2023. The optional coordinates for a
+  hybrid comparable-sales model improve its location inputs. Other neighbourhood characteristics still
+  come from the profile. The separate map provides context from the feature store's earlier sales.
+- Empirical coverage applies to holdout assessor records. Sparse user inputs and neighbourhood-level
+  location proxies can change accuracy.
+- Clear **Start with example building details** to enter any subset of the building measurements. Blank numeric inputs use fitted preprocessing. The displayed range was calibrated on registry records.
+- Comparable sale locations use coordinates rounded to about 100 m. The app shows up to 15 earlier
+  screened sales in the selected neighbourhood. The comparable table includes sales without coordinates.

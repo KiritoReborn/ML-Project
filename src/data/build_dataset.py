@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 
 from src.config import CFG, INTERIM, METRICS, RAW, REPORTS
+from src.models.data import price_deciles
 
 
 def _bool(s: pd.Series) -> pd.Series:
@@ -174,7 +175,6 @@ def join_macro(df: pd.DataFrame) -> pd.DataFrame:
     monthly("MORTGAGE30US", 1, "macro_mortgage30")      # weekly -> previous month's mean
     monthly("CHXRSA", 3, "macro_caseshiller_chi")       # published with ~2 month delay
     monthly("ILCOOK1URN", 2, "macro_unemp_cook")
-    monthly("CPIAUCSL", 1, "macro_cpi")
     monthly("FEDFUNDS", 1, "macro_fedfunds")
     # FHFA quarterly: quarter must have ended >= 3 months before sale month
     h = f[f["series"] == "ATNHPIUS16984Q"].copy()
@@ -192,7 +192,7 @@ def join_macro(df: pd.DataFrame) -> pd.DataFrame:
 
 def join_rates(df: pd.DataFrame) -> pd.DataFrame:
     df = df.copy()
-    df["price_decile"] = pd.qcut(df["sale_price"], 10, labels=False)
+    df["price_decile"] = price_deciles(df["sale_price"])
     rows = []
     for by in ["sale_year", "township_code", "price_decile"]:
         g = df.groupby(by).agg(

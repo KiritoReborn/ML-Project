@@ -1,0 +1,32 @@
+{
+  "files": {
+    "CompactLightGBM.joblib": "df298a3a1b254ceb38e1f85059468e2f7d760cc8e99ae2b103e52432baca47ef",
+    "compact_interval.json": "7b5be75195fdfdf4def2da9401e4cadfc811e4835d929ca62c0f5c6ccd3e8d5c",
+    "../../reports/metrics/compact_features.csv": "c6dd44e71e703d33adb1142e152e3b888359769b41f00ef4a675aeca70872a10",
+    "../../reports/metrics/compact_ranking.csv": "45028f50c7292abd78ca38109ccbd3b4d3b5459151ed0e6d9eae1f88a6a301d9",
+    "../../reports/metrics/compact_development.csv": "b9dd25ef6bc0079b132bd47bd9621b8b7761ab6f9358d35ca61bc8268de7b278",
+    "../../reports/metrics/compact_selection.json": "305d4bd52eec2f33b78e4ce61025bae3dbe06b4df19f6cd5eb0439f77cba6518",
+    "../../reports/metrics/compact_comparison.csv": "54a04a226e7c97c64f39f1eebaea6c672aedd74754d04f78a157ae671286afc4",
+    "../../reports/metrics/compact_interval_coverage.csv": "7f9d2e85c5d5124e1c2c0c9e023567033d27fc8da006c26d2e7f39d495be631c",
+    "../predictions/compact_discrepancy_flags.parquet": "903fe9414c466a8917064110dfe3be3b65e0d3ee8439015947cd8cbf486b69d5",
+    "../../data/processed/model_table_val.parquet": "8a87dfbc4434f29aef1b5549c4424a7f7350b549245a9b9e27f980d1f4f29233",
+    "../../data/processed/model_table_test.parquet": "e55d785fc77969a7a2797c63653784e648598dea0c9121e6404209c006d27932",
+    "../../data/processed/feature_registry.csv": "379258464d6ca6614d219022125a5a75823fc6318315871bd035b80275326455",
+    "../../data/interim/joined.parquet": "9947c5a225e1bf6201221648c2ebe311cfeb368cea696ccb8f0c79bf36013e48"
+  },
+  "id": "7ba0e49d8509450f84be23145b3069b3",
+  "production": "CompactLightGBM",
+  "quick": false,
+  "fit_rows": 119110,
+  "calibration_rows": 19078,
+  "n_features": 106,
+  "candidate": "AllStable",
+  "configuration": "long",
+  "development_MAE": 74578.79697892742,
+  "params": {
+    "n_estimators": 1600,
+    "num_leaves": 127,
+    "min_child_samples": 20,
+    "objective": "regression_l1"
+  }
+}

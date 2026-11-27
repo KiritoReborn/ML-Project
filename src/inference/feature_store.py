@@ -6,12 +6,16 @@ import numpy as np
 import pandas as pd
 
 from src.config import FEATURE_STORE as STORE
+from src.config import INTERIM, PROCESSED, RAW, STORE_MANIFEST, publish_manifest
 from src.data.build_dataset import join_macro
-from src.features.engineer import CAT_CHARS, _window_stats, base_table
-from src.models.data import feature_lists, registry
+from src.features.engineer import CAT_CHARS, _window_stats, base_table, frozen_window_month
+from src.models.data import VAL_END, feature_lists, registry
+
+STORE_FILES = ["nbhd_profile", "nbhd_market", "town_market", "macro_monthly", "comps"]
 
 
 def main() -> None:
+    STORE_MANIFEST.unlink(missing_ok=True)
     STORE.mkdir(parents=True, exist_ok=True)
     base = base_table(verbose=False)
     base = base[base["sale_year"] >= 2014]
@@ -21,7 +25,8 @@ def main() -> None:
     loc_groups = ["location", "amenity_distance", "census"]
     loc_num = [f for f in num if reg.loc[f, "group"] in loc_groups]
     loc_cat = [f for f in cl + ch if reg.loc[f, "group"] in loc_groups and f != "nbhd"]
-    recent = base[base["sale_year"] >= base["sale_year"].max() - 3]
+    h = base[base["sale_date"].dt.normalize() <= VAL_END]
+    recent = h[h["sale_date"] > VAL_END - pd.DateOffset(years=3)]
     g = recent.groupby("nbhd")
     prof = g[loc_num].median()
     for c in loc_cat + [c for c in CAT_CHARS if c in cl + ch] + ["class"]:
@@ -33,11 +38,12 @@ def main() -> None:
     prof = prof.reset_index()
     prof.to_parquet(STORE / "nbhd_profile.parquet", index=False)
 
-    h = base.assign(mi=base["time_index_months"], logp=np.log(base["sale_price"]),
-                    ppsf=base["sale_price"] / base["char_bldg_sf"])
-    last = int(h["mi"].max())
-    nb = _window_stats(h, "nbhd", "nbhd", last)
-    tw = _window_stats(h, "township_code", "town", last)
+    # same market history as the served models: frozen at the final cut-off, then carried forward
+    h = h.assign(mi=h["time_index_months"], logp=np.log(h["sale_price"]),
+                 ppsf=h["sale_price"] / h["char_bldg_sf"])
+    last = frozen_window_month(VAL_END)
+    nb = _window_stats(h, "nbhd", "nbhd").query("mi <= @last")
+    tw = _window_stats(h, "township_code", "town").query("mi <= @last")
     nb.to_parquet(STORE / "nbhd_market.parquet", index=False)
     tw.to_parquet(STORE / "town_market.parquet", index=False)
 
@@ -55,6 +61,9 @@ def main() -> None:
     comps["lat"], comps["lon"] = comps["lat"].round(3), comps["lon"].round(3)  # ~100 m privacy rounding
     comps = comps.drop(columns="pin")
     comps.to_parquet(STORE / "comps.parquet", index=False)
+    publish_manifest(STORE_MANIFEST, [INTERIM / "joined.parquet", PROCESSED / "feature_registry.csv",
+                                      RAW / "macro" / "fred.parquet",
+                                      *(STORE / f"{name}.parquet" for name in STORE_FILES)])
     print(f"profiles {len(prof):,} nbhds; market rows {len(nb):,}; comps {len(comps):,}")
 
 

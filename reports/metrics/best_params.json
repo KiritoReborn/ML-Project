@@ -1,34 +1,34 @@
 {
   "Median": {
     "params": {},
-    "MAE": 214565.08032349506
+    "MAE": 221506.30146520145
   },
   "NbhdMedian": {
     "params": {},
-    "MAE": 133149.84355531418
+    "MAE": 126386.07234515574
   },
   "OLS_core": {
     "params": {},
-    "MAE": 177142.66720906415
+    "MAE": 173827.44892083525
   },
   "Ridge": {
     "params": {
       "alpha": 100
     },
-    "MAE": 94433.14810844249
+    "MAE": 92128.59158146595
   },
   "Lasso": {
     "params": {
       "alpha": 0.0003
     },
-    "MAE": 93731.1815608379
+    "MAE": 91814.2438191727
   },
   "DecisionTree": {
     "params": {
       "max_depth": 12,
       "min_samples_leaf": 80
     },
-    "MAE": 95592.04440859151
+    "MAE": 97000.33758416177
   },
   "RandomForest": {
     "params": {
@@ -36,7 +36,7 @@
       "max_features": 0.4,
       "min_samples_leaf": 3
     },
-    "MAE": 82438.30890559207
+    "MAE": 81814.06076208175
   },
   "AdaBoost": {
     "params": {
@@ -45,7 +45,7 @@
       "depth": 8,
       "loss": "linear"
     },
-    "MAE": 94891.1923147517
+    "MAE": 92859.89754009756
   },
   "GradientBoosting": {
     "params": {
@@ -53,40 +53,46 @@
       "max_depth": 6,
       "learning_rate": 0.1
     },
-    "MAE": 79988.57745124682
+    "MAE": 79968.4048121842
   },
   "HistGradientBoosting": {
     "params": {
       "max_iter": 800,
-      "learning_rate": 0.05,
-      "max_leaf_nodes": 31
+      "learning_rate": 0.025,
+      "max_leaf_nodes": 127,
+      "min_samples_leaf": 20,
+      "max_features": 0.65,
+      "l2_regularization": 0.0
     },
-    "MAE": 77806.80245142429
+    "MAE": 75830.65475684254
   },
   "XGBoost": {
     "params": {
       "n_estimators": 1200,
-      "learning_rate": 0.05,
-      "max_depth": 6,
-      "min_child_weight": 5
+      "learning_rate": 0.025,
+      "max_depth": 7,
+      "min_child_weight": 16,
+      "subsample": 0.65,
+      "reg_lambda": 1.0
     },
-    "MAE": 76890.72920567325
+    "MAE": 75364.57168745503
   },
   "LightGBM": {
     "params": {
-      "n_estimators": 1500,
+      "objective": "regression_l1",
+      "n_estimators": 800,
       "learning_rate": 0.05,
-      "num_leaves": 63,
-      "min_child_samples": 30
+      "num_leaves": 127,
+      "min_child_samples": 20
     },
-    "MAE": 77184.05463967686
+    "MAE": 74545.69412361356
   },
   "CatBoost": {
     "params": {
       "iterations": 1500,
       "learning_rate": 0.08,
-      "depth": 6
+      "depth": 8
     },
-    "MAE": 76988.23304811283
+    "MAE": 76481.96730674387
   }
 }

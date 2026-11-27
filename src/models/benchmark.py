@@ -1,9 +1,9 @@
 """Train and evaluate every model on the same splits.
 
-    tune  : fit on train (2015-22), score on validation (2023), keep best params per model
+    tune  : fit on train (2015-22), score on Jan-Jun 2023, keep best params per model
     impute: median vs iterative imputation vs LightGBM native NaN handling
     pca   : PCA fitted on train, with vs without comparison
-    final : refit best params on 2015-23, score on test (2024-25) and 2026, save models
+    final : refit on sampled train plus Jan-Jun 2023, score on calibration/test/drift, save models
 
     python -m src.models.benchmark [--quick] [--stages tune,impute,pca,final]
 """
@@ -22,16 +22,27 @@ from sklearn.decomposition import PCA
 from sklearn.linear_model import Ridge
 from sklearn.pipeline import Pipeline
 
-from src.config import METRICS, MODELS, PREDICTIONS, QUICK, SEED
+from src.config import (INTERIM, METRICS, MODELS, PREDICTIONS, PROCESSED, QUICK, RUN_MANIFEST, SEED,
+                        TUNING_MANIFEST, publish_manifest, read_manifest)
 from src.evaluation.metrics import regression_metrics, smearing
-from src.models.data import feature_lists, load
+from src.models.baselines import MEDIAN_BASELINES
+from src.models.data import feature_lists, load, training_sample_size
 from src.models.preprocessing import preprocessor
-from src.models.zoo import build, zoo
+from src.models.zoo import BASELINES, build, zoo
 
 PRED_COLS = ["sale_id", "sale_date", "sale_year", "split", "y", "township_code", "nbhd", "class",
              "is_multifamily", "flag_distressed", "flag_extreme_low", "flag_extreme_high",
              "char_bldg_sf", "age_at_sale", "dist_loop_km", "lat", "lon"]
 PCA_MODELS = ["Ridge", "DecisionTree", "RandomForest", "HistGradientBoosting", "XGBoost", "LightGBM", "CatBoost"]
+TUNING_FILES = [METRICS / "best_params.json", METRICS / "benchmark_val.csv"]
+CAL_PREDICTIONS = PREDICTIONS / "predictions_calibration.parquet"
+TEST_PREDICTIONS = PREDICTIONS / "predictions_test.parquet"
+
+
+def validation_winner(best, candidates=None):
+    if candidates is None:
+        candidates = [name for name in best if name not in BASELINES]
+    return min((name for name in candidates if name in best), key=lambda name: (best[name]["MAE"], name))
 
 
 def model_size_mb(obj) -> float:
@@ -44,7 +55,7 @@ def fit_eval(pipe, Xtr, ytr, Xev, yev):
     t0 = time.perf_counter()
     pipe.fit(Xtr, ytr)
     t_fit = time.perf_counter() - t0
-    smear = smearing(ytr - pipe.predict(Xtr))
+    smear = 1.0 if isinstance(pipe, MEDIAN_BASELINES) else smearing(ytr - pipe.predict(Xtr))
     t0 = time.perf_counter()
     p = pipe.predict(Xev)
     t_pred = time.perf_counter() - t0
@@ -53,15 +64,17 @@ def fit_eval(pipe, Xtr, ytr, Xev, yev):
     return m, p
 
 
-def train_val():
-    df = load("val")
+def train_val(quick: bool):
+    df = load("val", n_train=training_sample_size(quick))
     feats = feature_lists()
     cols = sum(feats, [])
     return df[df["split"] == "train"], df[df["split"] == "val"], feats, cols
 
 
 def stage_tune(quick: bool) -> dict:
-    tr, va, feats, cols = train_val()
+    TUNING_MANIFEST.unlink(missing_ok=True)
+    RUN_MANIFEST.unlink(missing_ok=True)
+    tr, va, feats, cols = train_val(quick)
     print(f"train {len(tr):,}  val {len(va):,}  features {len(cols)}")
     rows, best = [], {}
     for name, (_, _, _, grid) in zoo(quick).items():
@@ -75,11 +88,14 @@ def stage_tune(quick: bool) -> dict:
                 best[name] = {"params": params, "MAE": m["MAE"]}
         pd.DataFrame(rows).to_csv(METRICS / "benchmark_val.csv", index=False)
     (METRICS / "best_params.json").write_text(json.dumps(best, indent=2))
+    publish_manifest(TUNING_MANIFEST, [*TUNING_FILES, PROCESSED / "model_table_val.parquet",
+                                     PROCESSED / "feature_registry.csv", INTERIM / "joined.parquet"],
+                     quick=quick)
     return best
 
 
 def stage_imputation(quick: bool) -> None:
-    tr, va, feats, cols = train_val()
+    tr, va, feats, cols = train_val(quick)
     lgbm = lambda: LGBMRegressor(n_estimators=400, learning_rate=0.05, num_leaves=63,  # noqa: E731
                                  verbose=-1, random_state=SEED)
     runs = [(imp, name, est, scale)
@@ -98,7 +114,7 @@ def stage_imputation(quick: bool) -> None:
 
 def stage_pca(quick: bool, best: dict) -> None:
     """PCA fitted on training rows only."""
-    tr, va, feats, cols = train_val()
+    tr, va, feats, cols = train_val(quick)
     Z = preprocessor(*feats, scale=True).fit_transform(tr[cols])
     pca = PCA(random_state=SEED).fit(Z)
     ev = pd.DataFrame({"component": np.arange(1, len(pca.explained_variance_ratio_) + 1),
@@ -119,19 +135,28 @@ def stage_pca(quick: bool, best: dict) -> None:
 
 
 def stage_final(quick: bool, best: dict) -> None:
-    df = load("test")
+    RUN_MANIFEST.unlink(missing_ok=True)
+    df = load("test", n_train=training_sample_size(quick))
     feats = feature_lists()
     cols = sum(feats, [])
     fit_rows = df[df["split"].isin(["train", "val"])]
+    cal = df[df["split"] == "cal"]
     ev, dr = df[df["split"] == "test"], df[df["split"] == "drift"]
+    prod = validation_winner(best)
+    if cal.empty:
+        raise ValueError("No July–December 2023 sales available for interval calibration.")
     preds = df.loc[df["split"].isin(["test", "drift"]), PRED_COLS].copy()
     rows, eff = [], []
-    for name in zoo(quick):
+    names = list(zoo(quick))
+    for name in names:
         params = best[name]["params"]
         pipe = build(name, params, feats, quick)
         m, p = fit_eval(pipe, fit_rows[cols], fit_rows["y"].to_numpy(), ev[cols], ev["y"].to_numpy())
-        rows.append({"model": name, "split": "test", "params": json.dumps(params), **m})
+        rows.append({"model": name, "split": "test", "params": json.dumps(params), "fit_rows": len(fit_rows), **m})
         preds.loc[preds["split"] == "test", f"pred_{name}"] = p + np.log(m["smear"])
+        if name == prod:
+            cal.assign(pred=pipe.predict(cal[cols]) + np.log(m["smear"]))[
+                ["sale_id", "sale_date", "y", "pred"]].to_parquet(CAL_PREDICTIONS, index=False)
         if len(dr):
             pdrift = pipe.predict(dr[cols])
             rows.append({"model": name, "split": "drift_2026",
@@ -147,9 +172,15 @@ def stage_final(quick: bool, best: dict) -> None:
                     MODELS / f"{name}.joblib", compress=3)
         print(f"FINAL {name:22s} test MAE={m['MAE']:>10,.0f} MedAPE={m['MedAPE']:.3f} "
               f"R2={m['R2']:.3f} size={size:.1f}MB")
-        pd.DataFrame(rows).to_csv(METRICS / "benchmark_test.csv", index=False)
-        pd.DataFrame(eff).to_csv(METRICS / "efficiency.csv", index=False)
-    preds.to_parquet(PREDICTIONS / "predictions_test.parquet", index=False)
+    pd.DataFrame(rows).to_csv(METRICS / "benchmark_test.csv", index=False)
+    pd.DataFrame(eff).to_csv(METRICS / "efficiency.csv", index=False)
+    preds.to_parquet(TEST_PREDICTIONS, index=False)
+    publish_manifest(RUN_MANIFEST, [
+        TUNING_MANIFEST, *TUNING_FILES, INTERIM / "joined.parquet", PROCESSED / "feature_registry.csv",
+        PROCESSED / "model_table_val.parquet", PROCESSED / "model_table_test.parquet",
+        METRICS / "benchmark_test.csv", METRICS / "efficiency.csv", TEST_PREDICTIONS, CAL_PREDICTIONS,
+        *(MODELS / f"{name}.joblib" for name in names),
+    ], models=names, production=prod, quick=quick, fit_rows=len(fit_rows), calibration_rows=len(cal))
 
 
 def main(argv=None) -> None:
@@ -159,7 +190,12 @@ def main(argv=None) -> None:
     a = ap.parse_args(argv)
     a.quick = a.quick or QUICK
     stages = a.stages.split(",")
-    best = stage_tune(a.quick) if "tune" in stages else json.loads((METRICS / "best_params.json").read_text())
+    if "tune" in stages:
+        best = stage_tune(a.quick)
+    else:
+        if read_manifest(TUNING_MANIFEST, TUNING_FILES)["quick"] != a.quick:
+            raise RuntimeError("Tuning used a different quick setting. Rerun tune or match its setting.")
+        best = json.loads((METRICS / "best_params.json").read_text())
     if "impute" in stages:
         stage_imputation(a.quick)
     if "pca" in stages:
