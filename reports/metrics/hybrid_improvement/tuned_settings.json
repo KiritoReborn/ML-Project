@@ -1,0 +1,18 @@
+{
+  "cat_abs": {
+    "depth": 6,
+    "learning_rate": 0.08,
+    "l2_leaf_reg": 10,
+    "border_count": 254,
+    "iterations": 1500
+  },
+  "xgb_sq": {
+    "max_depth": 8,
+    "min_child_weight": 1,
+    "learning_rate": 0.05,
+    "colsample_bytree": 0.5,
+    "subsample": 1.0,
+    "reg_lambda": 5.0,
+    "n_estimators": 1200
+  }
+}
