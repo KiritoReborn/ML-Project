@@ -65,6 +65,11 @@ and drift MAE exactly.
 On partial-2026 sales the range covers 88.45% (earlier hybrid 88.63%). The app loads the bundle from
 `artifacts/hybrid-v1`. [Evaluation](metrics/hybrid_blend/evaluation.csv) · [Paired differences](metrics/hybrid_blend/paired.csv)
 
+The segment tables in [E_segment_medape.csv](metrics/E_segment_medape.csv) list the blend as
+`Blend_rolling` next to the benchmark models. Its median percentage error is the lowest in the middle 90%
+of prices (12.6%), the top 1–5% (13.5%) and the top 1% (16.8%). In the cheapest 5% it is 86%, against
+71% for XGBoost, so the blend over-values the cheapest sales more than the single models do.
+
 ## Not tried
 
 Tabular foundation models such as TabPFN trail tuned gradient boosting beyond tens of thousands of
