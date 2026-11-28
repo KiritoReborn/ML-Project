@@ -47,9 +47,26 @@ Intervals come from the hybrid's calendar-month bootstrap. [All test blends](met
 A CatBoost and LightGBM pair scored $80,030 on the test sales, but development preferred the
 three-model blend ($70,498 against $70,907), so the pre-chosen blend stands.
 
+## Served bundle
+
+The selected blend was refitted through `src.models.hybrid --candidate Cat_LGBM_XGB_blend`, which skips
+the development stage, takes its development score from the study table and then runs the hybrid's own
+final fit, July–December 2023 interval calibration and replays. The refit reproduced the study's test
+and drift MAE exactly.
+
+| 2024–25 test sales (73,756) | Earlier hybrid | Selected blend |
+|---|---:|---:|
+| MAE, rolling history | $81,578 | **$80,357** |
+| MAE, history frozen at June 2023 | $90,685 | **$90,166** |
+| MAE, July–December 2023 sales withheld from history | $83,718 | **$82,460** |
+| Coverage of the nominal 90% range | 89.69% | 89.56% |
+| Median range width | $246,336 | $249,031 |
+
+On partial-2026 sales the range covers 88.45% (earlier hybrid 88.63%). The app loads the bundle from
+`artifacts/hybrid-v1`. [Evaluation](metrics/hybrid_blend/evaluation.csv) · [Paired differences](metrics/hybrid_blend/paired.csv)
+
 ## Not tried
 
 Tabular foundation models such as TabPFN trail tuned gradient boosting beyond tens of thousands of
 rows, and this fit uses 396,105 sales. The hybrid's comparable-sales features were already tested and
-did not help. The price range for the new blend still needs calibrating on July–December 2023 before
-it can serve the app.
+did not help.

@@ -75,7 +75,7 @@ def map_center(sales):
     return {"lat": float(sales.lat.median()), "lon": float(sales.lon.median())}
 
 
-@st.cache_resource(scope="session", show_spinner="Loading verified hybrid valuation")
+@st.cache_resource(show_spinner="Loading verified hybrid valuation")
 def load_hybrid(folder, run_id):
     model, history, interval = hybrid.load_bundle(folder)
     evaluation = pd.read_csv(folder / "evaluation.csv")
