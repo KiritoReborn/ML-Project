@@ -80,3 +80,25 @@ def test_serving_recomputes_temporal_fields_from_requested_date():
     assert result.time_index_months == 11 * 12 + 1
     assert result.age_at_sale == 25
     assert result.has_prev_sale == 1
+
+
+def test_blend_explanation_sums_to_served_price():
+    from types import SimpleNamespace
+
+    from src.models.hybrid import JOBS, explain_matrix, fit_member, predict_matrix
+
+    rng = np.random.default_rng(0)
+    num, low, high = feature_groups()
+    n = 300
+    frame = pd.DataFrame({name: rng.normal(size=n) for name in num})
+    for name in low + high:
+        frame[name] = rng.choice(["a", "b", "c"], size=n)
+    frame["sale_price"] = np.exp(12 + frame[num[0]] * .3 + rng.normal(scale=.1, size=n))
+    args = SimpleNamespace(smoke=True, threads=1, gpu=False)
+    members = [fit_member(learner, frame, "", args, ())[0] for learner in JOBS["Cat_LGBM_XGB_blend"][0]]
+    model = {"members": members, "groups": (num, low, high), "releases": (), "extra": ""}
+    base, contributions, blend, served = explain_matrix(model, frame.iloc[[5]])
+    assert np.isclose(served, np.log(predict_matrix(model, frame.iloc[[5]])[0]))
+    assert np.isclose(base + contributions.sum() + blend, served)
+    assert set(contributions.index) == set(num + low + high)
+    assert abs(blend) < .05

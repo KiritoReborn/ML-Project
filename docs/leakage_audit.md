@@ -16,6 +16,7 @@ timestamp. The checks below constrain recorded dates and tax years. Actual avail
 | Environmental / zoning-type flags | FEMA flood zone, First Street flood factor, airport noise, TIF/SSA/opportunity zone | **Included, with caveat** | Missing hazard values remain unknown. A blank district code means "not a member" when that year's records carry the layer, otherwise unknown. Layer publication dates may differ from tax years. |
 | Amenity distances | distance to CTA/Metra stop, park, lake, hospital, highway, etc. | **Included, with caveat** | Assessor proximity table per tax year (≤ sale year, fallback up to 2 years back). Data-year of some layers is newer than early sales (infrastructure is mostly static). |
 | Neighbourhood market statistics | `nbhd_med_logp_12m`, `town_med_ppsf_12m`, sales counts, growth | **Included, date-filtered** | Recorded sales in months [m−13, m−2], with a December 31, 2022 cutoff for tuning and June 30, 2023 cutoff for calibration and testing. Sales after a cutoff reuse the last window ending at that cutoff. |
+| Rolling market history (served blend) | `nbhd_med_logp_12m`, `prev_logp` in `src/models/hybrid_history.py` | **Included, date-filtered** | Each sale counts as available 90 days after its recorded date. Area windows use completed months of availability before the valuation month, and a previous sale must be available strictly before the valuation date, so a sale never enters its own features. Development folds rebuild history at each fold end. Test scores are reported both with history updating through 2024–25 and with history frozen at June 2023, the strict training-data-only reading. |
 | Previous sale of the same property | `prev_logp`, `months_since_prev_sale` | **Included, date-filtered** | Same PIN, at least 30 days earlier and within the applicable history cutoff. |
 | Calendar / time | year, month, sin/cos, time index | **Included** | Known at sale date; captures inflation and seasonality. |
 | Macro indicators | 30y mortgage rate, Case-Shiller Chicago, FHFA HPI, Cook unemployment, Fed funds | **Included, lagged** | Previous month for the mortgage and Fed funds rates, two months for unemployment, three for Case-Shiller, and latest FHFA quarter ending at least three months before sale month. CPI level and change are excluded. |
@@ -37,7 +38,7 @@ model parameters. It does not limit the historical transactions a valuer could l
   is retrospective because historical source availability is unverified.
 - **Tax-year layers (data #3).** A same-year assessment update or parcel layer can arrive after
   the valuation date. Tax-year cutoffs provide no guarantee about publication or layer data year.
-- **Repeat PINs and frozen history (data #5).** The same PIN may appear in several splits. The
+- **Repeat PINs and frozen history (data #5).** The same PIN may appear in several splits. In the benchmark the
   results describe a mixture of previously observed and unseen properties. With the final cutoff
   of June 2023, later sales carry forward the window ending then, so neighbourhood statistics grow
   stale in 2024–26 and are expected to lag the market. A pre-cutoff previous sale can still be
@@ -45,12 +46,12 @@ model parameters. It does not limit the historical transactions a valuer could l
 - **Previous-sale comparison (data #6).** `nbhd_rel_prev` subtracts the neighbourhood log-price
   median for the current valuation window from the parcel's previous log sale price. The window
   may include transactions that occurred after the previous sale.
-- **Serving inputs (model #2).** The app uses neighbourhood profiles from the three years ending June 2023.
-  Market statistics use the same cutoff and missing-window rule as the benchmark. The app carries
-  macro values forward when monthly values are absent. The comparable-sales display can show later
-  records, which are excluded from predictor history. Historical app
-  inputs can differ from benchmark inputs. The offline test and coverage scores describe the
-  fixed-history benchmark.
+- **Serving inputs (model #2).** The served blend looks up market history as of the valuation
+  date, up to the bundle snapshot of November 25, 2026, with the 90-day availability lag. The app
+  uses neighbourhood profiles from the three years ending June 2023 for building defaults only.
+  The earlier benchmark and compact models use the frozen June 2023 history described above, and
+  their offline scores describe that fixed-history setting. The comparable-sales display can show
+  records the model's history excludes.
 - **Spatial validation (model #7).** Grouped township folds mix development years. The full
   feature variant has access to historical prices from its held-out townships. The no-local-history
   variant supports the cold-start comparison.

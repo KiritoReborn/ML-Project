@@ -1,4 +1,8 @@
-# Cook County hybrid valuation experiment
+# Hybrid valuation experiment
+
+> The app now serves a three-model blend that adds tuned CatBoost to the blend below. It scores
+> $80,357 test MAE ($90,166 with history frozen at June 2023). This page records the earlier
+> selection run. [Blend study and served bundle](hybrid_improvement.md)
 
 ## Final choice
 

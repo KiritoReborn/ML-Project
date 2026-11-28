@@ -2,6 +2,9 @@
 """
 from __future__ import annotations
 
+import os
+from pathlib import Path
+
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -9,18 +12,37 @@ import numpy as np
 import pandas as pd
 import seaborn as sns
 
-from src.config import FIGS, METRICS, RUN_MANIFEST, read_manifest
+from src.config import ARTIFACTS, FIGS, METRICS, RUN_MANIFEST, read_manifest
 from src.evaluation.metrics import ratio_metrics
 from src.models.benchmark import TEST_PREDICTIONS
 from src.models.data import price_deciles
 
 sns.set_theme(style="whitegrid")
+BLEND = "Blend_rolling"  # served blend; its market history keeps updating through the test period
+
+
+def add_served_blend(p):
+    """Join the served blend's test predictions by sale ID when a full bundle is present."""
+    folder = Path(os.environ.get("RE_HYBRID_BUNDLE", ARTIFACTS / "hybrid-v1"))
+    try:
+        manifest = read_manifest(folder / "manifest.json", [folder / "predictions.parquet"])
+    except (RuntimeError, OSError, ValueError):
+        return p
+    if manifest.get("smoke") is not False:
+        return p
+    blend = pd.read_parquet(folder / "predictions.parquet", columns=["sale_id", "period", "prediction"])
+    blend = blend.loc[blend.period.eq("test")].set_index("sale_id").prediction
+    matched = p.sale_id.map(blend)
+    if matched.isna().any():
+        print(f"skip {BLEND}: {int(matched.isna().sum())} test sales have no blend prediction")
+        return p
+    return p.assign(**{f"pred_{BLEND}": np.log(matched.to_numpy())})
 
 
 def main() -> None:
     run = read_manifest(RUN_MANIFEST, [TEST_PREDICTIONS])
     p = pd.read_parquet(TEST_PREDICTIONS)
-    p = p[p["split"] == "test"].copy()
+    p = add_served_blend(p[p["split"] == "test"].copy())
     models = [c.removeprefix("pred_") for c in p.columns if c.startswith("pred_")]
     y = np.exp(p["y"])
     for m in models:

@@ -2,7 +2,7 @@
 
 ## Prediction task
 - **Primary task — regression:** predict the observed sale price of a residential (single-family /
-  small multi-family) property in Cook County, IL, **at the moment of sale** (hedonic valuation setting,
+  small multi-family) property **at the moment of sale** (hedonic valuation setting,
   not a forward-looking forecast).
 - **Secondary task — classification:** predict whether a sale is in the **top price quartile**
   (threshold = 75th percentile of the final fitting rows (stratified training sample plus January-June 2023), held fixed). Compared two ways:
@@ -67,7 +67,7 @@ subsampling. The histogram boosters use fixed iteration budgets and validation d
 the settings. Quick mode tries squared and absolute log loss for the four tunable boosters and one setting for each other model. Final models refit on the same
 2015–2022 sample plus all January–June 2023 rows. The calibration and test tables share a market
 history cutoff of June 30, 2023; later sales carry forward the last window ending at the cutoff, so
-every market statistic uses only pre-cutoff sales. The app uses the same frozen history. Walk-forward uses at most 100,000 stratified fitting rows per
+every market statistic uses only pre-cutoff sales. The served blend uses rolling history instead (see Served model). Walk-forward uses at most 100,000 stratified fitting rows per
 fold (20,000 in quick mode), and ablation uses up to 60,000 training rows.
 `reports/metrics/split_summary.csv` records split counts, `train_sample_shares.csv` records
 original and sampled shares, and `benchmark_test.csv` records exact final fitting counts.
@@ -76,7 +76,20 @@ original and sampled shares, and `benchmark_test.csv` records exact final fittin
 
 Absolute log loss is a LightGBM candidate. Two overlapping development folds ending at the 2020 and 2019 cutoffs reduced dollar MAE by $3,616 (4.35%) and $4,494 (5.83%) respectively in the matched 800-tree experiment. The full search includes that absolute-loss configuration. The ordinary January-June 2023 validation rule selects the setting. XGBoost, CatBoost and HistGradientBoosting each also get one absolute-loss candidate: in a second trial on the same two development folds, absolute loss beat squared loss on MAE and MdAPE in all eight half-year periods for all four boosters (`research_notes/kaggle_extra/`). [Development experiments](../reports/Development%20experiments.md)
 
-The Chicago NSA index offset remains future work. The separate pilot improved dollar MAE by 6.24% and 6.91% with squared loss. Its 21 original releases end in November 2022 and omit intervening months. The prepared FRED series CHXRSA is seasonally adjusted and revised. ALFRED lists CHXRNSA vintages and an initial-release download format, and its series notes require permission to reproduce the index. The project lacks a verified distributable monthly release table through the September 2026 sales. A combined L1 and offset development comparison is still outstanding. [ALFRED series and source terms](https://alfred.stlouisfed.org/series?seid=CHXRNSA), [vintage formats](https://alfred.stlouisfed.org/help/downloaddata)
+The published-index offset was later tested in the hybrid study. Absolute-loss LightGBM with an
+offset from 21 original Case-Shiller releases (`src/data/hpi_releases.py`, each applied from the month
+after publication) scored $80,206 pooled development MAE against $72,306 without it, so the served
+model keeps nominal prices with time and market-history features. [Hybrid leaderboard](../reports/metrics/hybrid_v1/leaderboard.csv)
+
+## Served model
+
+The benchmark above compares the prescribed models on one sampled fit with history frozen at June 30,
+2023. The app serves a separate hybrid fit: an equal-weight blend of tuned CatBoost, LightGBM and tuned
+XGBoost on all 396,105 eligible sales to June 2023 and 102 inputs. Its market history updates as of the
+valuation date with a 90-day availability lag. The blend was chosen on the 2022 and January–June 2023
+development folds, and its tuning used the 2022 fold only. Its 2024–25 MAE is $80,357 with history
+updating and $90,166 with history frozen at June 2023. The frozen figure is the one to compare with the
+benchmark table. [Blend study](../reports/hybrid_improvement.md)
 
 ## Data checks and correlated inputs
 

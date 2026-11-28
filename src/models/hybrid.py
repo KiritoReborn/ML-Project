@@ -159,6 +159,41 @@ def predict_matrix(model, frame):
     return np.mean([np.exp(pipe.predict(x) + offset) * smear for pipe, smear in model["members"]], axis=0)
 
 
+def tree_contributions(estimator, z):
+    """Exact TreeSHAP values for one row from the library's own routine; the last entry is the bias."""
+    if isinstance(estimator, LGBMRegressor):
+        return np.asarray(estimator.predict(z, pred_contrib=True))[0]
+    if isinstance(estimator, XGBRegressor):
+        from xgboost import DMatrix
+        return estimator.get_booster().predict(DMatrix(z), pred_contribs=True)[0]
+    from catboost import Pool
+    return np.asarray(estimator.get_feature_importance(Pool(z), type="ShapValues"))[0]
+
+
+def explain_matrix(model, frame):
+    """Per-input log-price contributions for the first row, summing exactly to the served log price.
+
+    Member SHAP values are averaged, which explains the mean of the members' log predictions. The
+    gap to the log of the served dollar average is returned as a separate blend term.
+    """
+    x = inputs(frame.iloc[:1], model["groups"])
+    offset = float(hpi(frame.iloc[:1], model["releases"])[0])
+    original = sorted(sum(model["groups"], []), key=len, reverse=True)
+    values, bases = [], []
+    for pipe, smear in model["members"]:
+        pre = pipe.named_steps["pre"]
+        z = pd.DataFrame(pre.transform(x), columns=pre.get_feature_names_out())
+        row = tree_contributions(pipe.named_steps["model"], z)
+        values.append(row[:-1])
+        bases.append(float(row[-1]) + np.log(smear) + offset)
+    # one-hot and frequency columns are summed back onto the input they were built from
+    source = [next((f for f in original if name == f or name.startswith(f + "_")), name) for name in z.columns]
+    contributions = pd.Series(np.mean(values, axis=0), index=source).groupby(level=0, sort=False).sum()
+    base = float(np.mean(bases))
+    served = float(np.log(predict_matrix(model, frame.iloc[:1])[0]))
+    return base, contributions, served - base - float(contributions.sum()), served
+
+
 def attach_history(frame, history, freeze=None, comps=False):
     dates = pd.to_datetime(frame.sale_date)
     built = pd.to_numeric(frame.get("char_yrblt", np.nan), errors="coerce")

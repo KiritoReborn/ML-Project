@@ -1,14 +1,17 @@
 # Real Estate Price Prediction
 
 The final predictor is an equal-weight blend of **tuned CatBoost, LightGBM and tuned XGBoost** with
-102 original inputs and rolling sales history, fitted on 396,105 sales. On 73,756 later sales it achieved
-**$80,357 mean absolute error**, **13.40% median absolute percentage error**, and **89.56% observed
-coverage** for its nominal 90% prediction range. That score lets market history keep updating through
-2024–25, counting each sale 90 days after its date. With history frozen at June 2023, the same blend
-scores $90,166 MAE, which is the figure to compare with models whose history stops before the test period.
-The blend replaced the earlier LightGBM–XGBoost hybrid ($81,578) after the
+102 original inputs, fitted on 396,105 sales to June 2023. On 73,756 sales from 2024–25:
+
+| Market history used for 2024–25 sales | MAE | Median abs. % error | Within 10% | 90% range coverage |
+|---|---:|---:|---:|---:|
+| Frozen at June 2023 (training data only, comparable with the benchmark) | $90,166 | 16.05% | 32.67% | 85.57% |
+| Updating as of each sale, 90 days late (how the app values a property) | **$80,357** | **13.40%** | **39.29%** | **89.56%** |
+
+Both settings use only sales recorded before the property being valued. The blend replaced the
+earlier LightGBM–XGBoost hybrid ($81,578 updating, $90,685 frozen) after the
 [blend study](reports/hybrid_improvement.md).
-[Final results](reports/hybrid_results.md) · [Bundle retrieval and verification](reports/hybrid_kaggle.md)
+[Earlier hybrid results](reports/hybrid_results.md) · [Earlier bundle retrieval](reports/hybrid_kaggle.md)
 
 Hedonic valuation of residential property sales (2015–2026) from public assessor records, with
 building characteristics, parcel location, amenity distances and lagged FRED macro series.

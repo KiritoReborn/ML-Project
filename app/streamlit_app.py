@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT))
 import numpy as np
 import pandas as pd
 import plotly.express as px
+import plotly.graph_objects as go
 import streamlit as st
 from xgboost.core import XGBoostError
 
@@ -58,6 +59,38 @@ PLOT_CONFIG = {"displaylogo": False, "scrollZoom": False}
 
 def chart(fig, **kwargs):
     st.plotly_chart(fig, config=PLOT_CONFIG, **kwargs)
+
+
+AREA = {"nbhd": "Neighbourhood", "town": "Township"}
+STAT = {"mean_logp_12m": "average price, past 12 months", "med_logp_12m": "median price, past 12 months",
+        "med_logp_6m": "median price, past 6 months", "med_ppsf_12m": "median price per sqft, past 12 months",
+        "iqr_logp_12m": "price spread, past 12 months", "growth_6m": "price growth, past 6 months",
+        "n_12m": "sales count, past 12 months", "n_3m": "sales count, past 3 months"}
+NAMES = {"char_bldg_sf": "Building area", "char_land_sf": "Land area", "char_yrblt": "Year built",
+         "age_at_sale": "Building age", "baths_total": "Bathrooms", "char_rooms": "Rooms", "char_beds": "Bedrooms",
+         "char_fbath": "Full baths", "char_hbath": "Half baths", "char_air": "Air conditioning",
+         "char_bsmt": "Basement", "char_bsmt_fin": "Basement finish", "char_ext_wall": "Exterior wall",
+         "char_cnst_qlty": "Construction quality", "char_repair_cnd": "Repair condition",
+         "prev_logp": "Previous sale price", "has_prev_sale": "Has a previous sale",
+         "months_since_prev_sale": "Months since previous sale",
+         "nbhd_rel_prev": "Previous sale vs neighbourhood median", "time_index_months": "Market date (trend)",
+         "sale_month": "Month of sale", "lat": "Latitude", "lon": "Longitude", "dist_loop_km": "Distance to downtown",
+         "bearing_loop": "Direction from downtown", "class": "Property class", "nbhd": "Neighbourhood code",
+         "township_code": "Township", "zip_code": "ZIP code", "is_multifamily": "Multi-family",
+         "bldg_to_land_ratio": "Building-to-land ratio", "sqft_per_room": "Sqft per room"}
+
+
+def input_label(name):
+    if name in NAMES:
+        return NAMES[name]
+    area, _, stat = name.partition("_")
+    if area in AREA and stat in STAT:
+        return f"{AREA[area]} {STAT[stat]}"
+    if name.startswith("prox_nearest_") and name.endswith("_km"):
+        return "Distance to nearest " + name[13:-3].replace("_", " ")
+    if name.startswith("char_"):
+        return "Building: " + name[5:].replace("_", " ")
+    return name.replace("_", " ").capitalize()
 
 
 def read_table(path):
@@ -410,16 +443,54 @@ if page == "Explanation":
     explain_name = compact_interval["model"] if compact is not None else (
         benchmark_interval["model"] if benchmark_interval is not None else None)
     if hybrid_run is not None:
-        st.subheader(f"Inputs to {prod}")
+        st.subheader(f"How {prod} reached this estimate")
+        explanation = None
+        if input_error:
+            st.info("Correct the property details to see an explanation.")
+        elif hybrid_model["members"]:
+            try:
+                explanation = hybrid.explain_matrix(hybrid_model, hybrid_inputs)
+            except (ValueError, KeyError, ImportError) as exc:
+                st.info(f"A local explanation is unavailable for {prod}. {exc}")
+        else:
+            st.info(f"{prod} is a history rule without fitted inputs to explain.")
+        if explanation is not None:
+            base, contributions, blend, served = explanation
+            top = contributions.reindex(contributions.abs().sort_values(ascending=False).index)
+            shown, rest = top.iloc[:12], top.iloc[12:]
+            steps = [(input_label(name), value) for name, value in shown.items()]
+            steps.append((f"Other {len(rest)} inputs", float(rest.sum())))
+            if abs(blend) >= 5e-4:
+                steps.append(("Averaging the three models", blend))
+            fig = go.Figure(go.Waterfall(
+                orientation="h", measure=["absolute"] + ["relative"] * len(steps) + ["total"],
+                y=["Typical fitted price"] + [label for label, _ in steps] + ["This estimate"],
+                x=[base] + [value for _, value in steps] + [served],
+                text=[f"${np.exp(base):,.0f}"] + [f"{np.expm1(value):+.1%}" for _, value in steps]
+                     + [f"${np.exp(served):,.0f}"],
+                textposition="outside", connector={"line": {"color": "#c9ced6"}},
+                increasing={"marker": {"color": "#2a78d6"}}, decreasing={"marker": {"color": "#d65a4a"}},
+                totals={"marker": {"color": "#4b5563"}}))
+            low, high = min(base, served) - .6, max(base, served) + .6
+            ticks = [v for v in (5e4, 1e5, 2e5, 3e5, 5e5, 7.5e5, 1e6, 1.5e6, 2e6, 3e6) if low <= np.log(v) <= high]
+            fig.update_layout(height=520, margin={"l": 10, "r": 30, "t": 10, "b": 10}, showlegend=False,
+                              yaxis={"autorange": "reversed"},
+                              xaxis={"range": [low, high], "tickvals": np.log(ticks).tolist(),
+                                     "ticktext": [f"${v / 1000:,.0f}k" for v in ticks], "title": "Price (log scale)"})
+            chart(fig, width="stretch")
+            st.caption("Each bar is one input's average SHAP contribution across the CatBoost, LightGBM and XGBoost "
+                       "members, shown as the percentage change it makes to the price. Inputs built into several "
+                       "encoded columns are summed. Correlated inputs can share credit, so read the bars as model "
+                       "behaviour rather than causes.")
         st.caption(lag_caption)
-        st.write("Open **Model input row** on Valuation to inspect the inputs sent to the selected hybrid model.")
         if explain_name:
             st.subheader(f"Earlier model explanation · {explain_name}")
             st.caption("This SHAP chart describes the earlier model's estimate for these property details.")
     else:
         st.subheader(f"How {prod} reached this estimate")
     if input_error:
-        st.info("Correct the property details to see an explanation.")
+        if hybrid_run is None:
+            st.info("Correct the property details to see an explanation.")
     elif explain_name:
         artifact = compact if compact is not None else benchmark_models[explain_name]
         explained_prediction = preds.set_index("model").loc[explain_name, "pred_log"]
