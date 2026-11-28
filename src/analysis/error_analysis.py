@@ -39,6 +39,24 @@ def add_served_blend(p):
     return p.assign(**{f"pred_{BLEND}": np.log(matched.to_numpy())})
 
 
+SEGMENT_TITLES = {"price_decile": "price decile", "price_segment": "price segment", "sale_type": "sale type",
+                  "age_band": "building age", "dist_band": "distance to downtown", "property_type": "property type"}
+
+
+def segment_heatmaps(seg, models):
+    for by, title in SEGMENT_TITLES.items():
+        t = seg[seg.by == by].set_index("segment")[models]
+        if t.empty or t.isna().all().all():
+            print(f"skip heatmap {by}: no data")
+            continue
+        # the extra height leaves room for the rotated model names under the cells
+        fig, ax = plt.subplots(figsize=(13, .55 * len(t) + 3.5))
+        sns.heatmap(t * 100, annot=True, fmt=".0f", cmap="Reds", ax=ax, cbar_kws={"label": "MedAPE %"})
+        ax.set_ylabel(""); ax.tick_params(axis="y", rotation=0)
+        ax.set_title(f"Median absolute % error by {title} (test 2024-25)")
+        fig.tight_layout(); fig.savefig(FIGS / f"E_medape_by_{by}.png", dpi=120); plt.close(fig)
+
+
 def main() -> None:
     run = read_manifest(RUN_MANIFEST, [TEST_PREDICTIONS])
     p = pd.read_parquet(TEST_PREDICTIONS)
@@ -78,15 +96,7 @@ def main() -> None:
     seg.to_csv(METRICS / "E_segment_medape.csv", index=False)
     pd.DataFrame(ratio_rows).to_csv(METRICS / "E_segment_ratios.csv", index=False)
 
-    for by in ["price_decile", "price_segment", "sale_type", "age_band", "dist_band", "property_type"]:
-        t = seg[seg.by == by].set_index("segment")[models]
-        if t.empty or t.isna().all().all():
-            print(f"skip heatmap {by}: no data")
-            continue
-        fig, ax = plt.subplots(figsize=(13, .55 * len(t) + 2))
-        sns.heatmap(t * 100, annot=True, fmt=".0f", cmap="Reds", ax=ax, cbar_kws={"label": "MedAPE %"})
-        ax.set_title(f"Median absolute % error by {by} (test 2024-25)")
-        fig.tight_layout(); fig.savefig(FIGS / f"E_medape_by_{by}.png", dpi=120); plt.close(fig)
+    segment_heatmaps(seg, models)
 
     # Held-out errors for the model selected on validation.
     best = run["production"]

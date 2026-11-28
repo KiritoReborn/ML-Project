@@ -76,6 +76,28 @@ def vif_table(X):
                          "VIF": [variance_inflation_factor(X.values, i) for i in range(X.shape[1] - 1)]})
 
 
+MISSING_KEYS = ["char_bldg_sf", "char_yrblt", "char_beds", "char_land_sf", "char_air", "lat",
+                "prox_lake_michigan_km", "prox_nearest_cta_stop_km", "env_flood_fs_factor",
+                "access_cmap_walk_total_score", "nbhd_med_logp_12m", "prev_logp", "macro_mortgage30",
+                "flood_fema_sfha", "ohare_noise_contour", "in_tax_tif_district", "in_tax_special_service_area",
+                "in_econ_qualified_opportunity_zone", "in_econ_enterprise_zone", "in_econ_central_business_district"]
+
+
+def missing_heatmaps(df: pd.DataFrame) -> pd.DataFrame:
+    keys = [k for k in MISSING_KEYS if k in df.columns]
+    miss = df[keys].isna() | (df[keys].astype(str) == "missing")
+    for by, label in [("sale_year", "Sale year"), ("township_name", "Township"), ("class", "Property class")]:
+        groups = df[by].astype("Int64") if by == "sale_year" else df[by]
+        # features as rows keep their names horizontal; groups run along the x-axis
+        m = (miss.groupby(groups).mean() * 100).T
+        fig, ax = plt.subplots(figsize=(max(9, .5 * m.shape[1] + 6), .4 * len(m) + 2))
+        sns.heatmap(m, annot=m.shape[1] <= 20, fmt=".0f", annot_kws={"size": 8}, cmap="Reds", vmin=0, vmax=100,
+                    linewidths=.4, linecolor="white", ax=ax, cbar_kws={"label": "% missing"})
+        ax.set_xlabel(label); ax.set_ylabel("")
+        ax.set_title(f"Missing values by {label.lower()} (% of sales)"); save(fig, f"missing_by_{by}")
+    return miss
+
+
 def main() -> None:
     df = load("test", sample=False)  # full cleaned data, all periods
     note("# EDA summary\n")
@@ -195,19 +217,7 @@ def main() -> None:
     note("- VIF skipped (insufficient complete rows or variation)." if vif.empty else
          "- VIF (top): " + ", ".join(f"{r.feature}={r.VIF:.1f}" for r in vif.sort_values("VIF", ascending=False).head(6).itertuples()))
 
-    # missingness
-    keys = ["char_bldg_sf", "char_yrblt", "char_beds", "char_land_sf", "char_air", "lat",
-            "prox_lake_michigan_km", "prox_nearest_cta_stop_km", "env_flood_fs_factor",
-            "access_cmap_walk_total_score", "nbhd_med_logp_12m", "prev_logp", "macro_mortgage30",
-            "flood_fema_sfha", "ohare_noise_contour", "in_tax_tif_district", "in_tax_special_service_area",
-            "in_econ_qualified_opportunity_zone", "in_econ_enterprise_zone", "in_econ_central_business_district"]
-    keys = [k for k in keys if k in df.columns]
-    miss = df[keys].isna() | (df[keys].astype(str) == "missing")
-    for by in ["sale_year", "township_name", "class"]:
-        m = miss.groupby(df[by]).mean() * 100
-        fig, ax = plt.subplots(figsize=(14, max(4, .28 * len(m))))
-        sns.heatmap(m, annot=len(m) < 20, fmt=".0f", cmap="Reds", ax=ax, cbar_kws={"label": "% missing"})
-        ax.set_title(f"Missingness by {by}"); save(fig, f"missing_by_{by}")
+    miss = missing_heatmaps(df)
     note("- Overall missing %: " + ", ".join(f"{k}={v:.1f}" for k, v in (miss.mean() * 100).items()))
     note("  (prev_logp is structurally missing for first-time sales in the window; indicator `has_prev_sale` added)")
 
