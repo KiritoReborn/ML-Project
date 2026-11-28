@@ -22,7 +22,7 @@ from src.inference import predict
 from src.models import hybrid
 from src.models.data import VAL_END
 
-st.set_page_config(page_title="Cook County home valuation", layout="wide")
+st.set_page_config(page_title="Real Estate Price Prediction", layout="wide")
 st.html("""
 <style>
 [data-testid="stMetricValue"] > div {
@@ -52,6 +52,14 @@ OPTIONAL_DETAILS = [
 ]
 
 
+MAP_STYLE = "carto-positron"
+PLOT_CONFIG = {"displaylogo": False, "scrollZoom": False}
+
+
+def chart(fig, **kwargs):
+    st.plotly_chart(fig, config=PLOT_CONFIG, **kwargs)
+
+
 def read_table(path):
     return pd.read_csv(path) if path.is_file() else pd.DataFrame()
 
@@ -67,7 +75,7 @@ def map_center(sales):
     return {"lat": float(sales.lat.median()), "lon": float(sales.lon.median())}
 
 
-@st.cache_resource(scope="session", show_spinner="Loading verified hybrid valuation")
+@st.cache_resource(show_spinner="Loading verified hybrid valuation")
 def load_hybrid(folder, run_id):
     model, history, interval = hybrid.load_bundle(folder)
     evaluation = pd.read_csv(folder / "evaluation.csv")
@@ -95,7 +103,7 @@ def hybrid_coverage(evaluation, sales, band):
     return pd.concat(groups, ignore_index=True)
 
 
-st.title("Cook County home valuation")
+st.title("Real Estate Price Prediction")
 benchmark_models, benchmark_interval, benchmark_run = {}, None, {}
 benchmark_error = None
 try:
@@ -169,15 +177,18 @@ flag_path = PREDICTIONS / ("compact_discrepancy_flags.parquet" if compact is not
 benchmark = read_table(METRICS / "benchmark_test.csv") if benchmark_models else pd.DataFrame()
 compact_comparison = read_table(METRICS / "compact_comparison.csv") if compact is not None else pd.DataFrame()
 
-st.caption("Estimate a residential sale price in a supported Cook County neighbourhood. "
+st.caption("Estimate a residential sale price in a supported neighbourhood. "
            f"Reference data include {len(S['comps']):,} screened sales.")
 if hybrid_error:
     st.warning(hybrid_error)
 if hybrid_run is None and compact is None:
     st.caption(f"{run}. The app is using the benchmark valuation model.")
 
-tabs = st.tabs(["Valuation", "Model comparison", "Explanation", "Comparable sales",
-                "Price gaps", "Analyses", "Methodology"])
+# one section is rendered at a time; maps built inside hidden tabs initialise at zero size and stay blank
+PAGES = ["Valuation", "Model comparison", "Explanation", "Comparable sales", "Price gaps", "Analyses", "Methodology"]
+SLUGS = {name.lower().replace(" ", "-"): name for name in PAGES}  # ?page=price-gaps opens that section
+page = st.segmented_control("Section", PAGES, default=SLUGS.get(st.query_params.get("page", ""), PAGES[0]),
+                            label_visibility="collapsed") or PAGES[0]
 
 with st.sidebar:
     st.header("Property details")
@@ -222,7 +233,7 @@ with st.sidebar:
         prev_price, prev_date, latitude, longitude, pin = None, None, None, None, None
         if hybrid_run is not None:
             pin = st.text_input("Parcel PIN", max_chars=24,
-                                help="Optional 14-digit Cook County PIN for an earlier sale in the verified history.")
+                                help="Optional 14-digit parcel PIN for an earlier sale in the verified history.")
             if hybrid_model["extra"] == "comp":
                 st.caption("Enter both coordinates for model comparables. Blank coordinates use the neighbourhood location.")
                 lat_col, lon_col = st.columns(2)
@@ -277,7 +288,7 @@ if X is not None:
         main_pred = preds.set_index("model").loc[prod]
         iv = predict.interval_for(main_pred["pred_log"])
 
-with tabs[0]:
+if page == "Valuation":
     date_label = f" · {vdate:%b %d, %Y}" if vdate else ""
     st.caption(f"**{prod}** · {run}{date_label} · Neighbourhood {nbhd}")
     if input_error:
@@ -324,7 +335,7 @@ with tabs[0]:
             fig.update_yaxes(tickprefix="$", hoverformat=",.0f")
             fig.update_traces(hovertemplate="%{x|%b %Y}<br>$%{y:,.0f}<extra></extra>")
             fig.update_layout(height=340, margin=dict(t=20, b=24))
-            st.plotly_chart(fig, width="stretch")
+            chart(fig, width="stretch")
             st.caption("Market features use sale history frozen at June 30, 2023.")
         with st.expander("Model input row"):
             if hybrid_run is not None:
@@ -333,7 +344,7 @@ with tabs[0]:
                 display_row = X[compact["features"]] if compact is not None and "features" in compact else X
             st.dataframe(display_row.T.rename(columns={0: "value"}).astype(str))
 
-with tabs[1]:
+if page == "Model comparison":
     st.subheader("Estimates for this property")
     if hybrid_run is not None and (compact is not None or benchmark_models):
         st.caption("The selected hybrid estimate uses its own as-of history. Earlier compact and benchmark "
@@ -342,13 +353,24 @@ with tabs[1]:
         st.info("Correct the property details to compare estimates.")
     else:
         p2 = preds.sort_values("pred_usd")
-        fig = px.bar(p2, x="pred_usd", y="model", orientation="h", text=p2["pred_usd"].map("${:,.0f}".format),
-                     labels={"pred_usd": "Estimated sale price (USD)", "model": "Model"})
-        fig.update_xaxes(tickprefix="$")
+        main = p2.model.eq(prod)
+        fig = px.scatter(p2, x="pred_usd", y="model", labels={"pred_usd": "Estimated sale price (USD)", "model": "Model"},
+                         text=[f"  ${v:,.0f}  ({v / main_pred['pred_usd'] - 1:+.1%})" if not m else f"  ${v:,.0f}  selected"
+                               for v, m in zip(p2.pred_usd, main)])
+        fig.update_traces(marker=dict(size=[15 if m else 10 for m in main], color=["#2a78d6" if m else "#8d8c85" for m in main],
+                                      line=dict(color="white", width=2)),
+                          textposition="middle right", cliponaxis=False,
+                          hovertemplate="%{y}<br>$%{x:,.0f}<extra></extra>")
+        lo_x, hi_x = p2.pred_usd.min(), p2.pred_usd.max()
         if iv is not None:
-            fig.add_vrect(x0=iv[0], x1=iv[1], fillcolor="#2b8c88", opacity=.15, line_width=0,
+            fig.add_vrect(x0=iv[0], x1=iv[1], fillcolor="#cde2fb", opacity=.5, line_width=0, layer="below",
                           annotation_text=f"{prod} range")
-        st.plotly_chart(fig, width="stretch")
+            lo_x, hi_x = min(lo_x, iv[0]), max(hi_x, iv[1])
+        pad = (hi_x - lo_x) * .1 or hi_x * .05
+        fig.update_xaxes(tickprefix="$", range=[lo_x - pad, hi_x + pad * 3.5])
+        fig.update_layout(height=46 * len(p2) + 90, margin=dict(t=30, b=24))
+        chart(fig, width="stretch")
+        st.caption("Percentages are relative to the selected model's estimate.")
     st.subheader("Held-out test sales (2024–25)")
     if benchmark_error:
         st.info(benchmark_error)
@@ -379,12 +401,12 @@ with tabs[1]:
     eff = METRICS / "efficiency.csv"
     if benchmark_models and eff.exists():
         e = pd.read_csv(eff)
-        st.plotly_chart(px.scatter(e, x="fit_s", y="test_MAE", size="size_mb", text="model", log_x=True,
+        chart(px.scatter(e, x="fit_s", y="test_MAE", size="size_mb", text="model", log_x=True,
                                    title="Benchmark accuracy vs training time (bubble size shows model size)",
                                    labels={"fit_s": "Training time (seconds)", "test_MAE": "Test MAE (USD)"}),
                         width="stretch")
 
-with tabs[2]:
+if page == "Explanation":
     explain_name = compact_interval["model"] if compact is not None else (
         benchmark_interval["model"] if benchmark_interval is not None else None)
     if hybrid_run is not None:
@@ -429,10 +451,10 @@ with tabs[2]:
     if imp.exists() and explain_name:
         d = pd.read_csv(imp).query("model == @explain_name").nlargest(15, "importance").sort_values("importance")
         if not d.empty:
-            st.plotly_chart(px.bar(d, x="importance", y="feature", color="group", orientation="h",
+            chart(px.bar(d, x="importance", y="feature", color="group", orientation="h",
                                    title=f"{explain_name} permutation importance (test data)"), width="stretch")
 
-with tabs[3]:
+if page == "Comparable sales":
     comp = predict.comparables(nbhd, ts, bldg) if vdate else pd.DataFrame()
     st.subheader(f"Earlier sales in neighbourhood {nbhd}")
     if hybrid_run is not None:
@@ -450,8 +472,8 @@ with tabs[3]:
                                  labels={"sale_price": "Sale price (USD)", "sale_date": "Sale date",
                                          "char_bldg_sf": "Building area (sqft)"},
                                  center=map_center(mapped), zoom=13, height=460, color_continuous_scale="Viridis")
-            fig.update_layout(map_style="open-street-map", margin=dict(t=8, b=8, l=0, r=0))
-            st.plotly_chart(fig, width="stretch")
+            fig.update_layout(map_style=MAP_STYLE, margin=dict(t=8, b=8, l=0, r=0))
+            chart(fig, width="stretch")
         else:
             st.info("These sales lack map coordinates. Their details are listed below.")
         st.dataframe(comp[["sale_date", "sale_price", "char_bldg_sf", "char_yrblt", "char_beds", "baths_total", "class"]],
@@ -474,7 +496,7 @@ with tabs[3]:
     else:
         st.info("Choose a valuation date to see earlier sales.")
 
-with tabs[4]:
+if page == "Price gaps":
     st.subheader("Observed sale prices outside the model range")
     st.caption(f"{prod} · {run} · 2024–25 holdout. A flag marks a sale outside the nominal {level} range. "
                "Review the property record, transaction terms and local sales to investigate a gap.")
@@ -507,7 +529,7 @@ with tabs[4]:
             fig = px.histogram(g, x="gap_pct", color="flag", nbins=100, labels=labels)
             fig.update_xaxes(tickformat=".0%")
             fig.update_yaxes(title="Sales")
-            st.plotly_chart(fig, width="stretch")
+            chart(fig, width="stretch")
             st.caption("A 50% gap means the sale price was 50% above the model estimate.")
             gg = g.dropna(subset=["lat", "lon"]).round({"lat": 3, "lon": 3})
             if len(gg):
@@ -516,8 +538,8 @@ with tabs[4]:
                                      hover_data={"actual_usd": "$,.0f", "pred_usd": "$,.0f", "gap_pct": ".1%",
                                                  "lat": False, "lon": False},
                                      center=map_center(gg), zoom=9, height=460)
-                fig.update_layout(map_style="open-street-map", margin=dict(t=8, b=8, l=0, r=0))
-                st.plotly_chart(fig, width="stretch")
+                fig.update_layout(map_style=MAP_STYLE, margin=dict(t=8, b=8, l=0, r=0))
+                chart(fig, width="stretch")
                 st.caption(f"Map shows {len(gg):,} sampled sales with rounded coordinates.")
             st.caption("Sales below are ordered by the largest absolute percentage gaps.")
             display = g.sort_values("gap_pct", key=abs, ascending=False).head(500)
@@ -534,7 +556,7 @@ with tabs[4]:
                              "flag_distressed": "Distress indicator",
                          })
 
-with tabs[5]:
+if page == "Analyses":
     groups = {"EDA": "eda_", "Ablation": "A_", "Error analysis": "E_",
               "Explainability": "F_", "Intervals & flags": "P_", "Benchmark": "B_"}
     sel = st.radio("Section", list(groups), horizontal=True)
@@ -546,7 +568,7 @@ with tabs[5]:
     for fp in figures:
         st.image(str(fp), caption=fp.stem.split("_", 1)[-1].replace("_", " "), width="stretch")
 
-with tabs[6]:
+if page == "Methodology":
     md = ROOT / "app" / "methodology.md"
     st.markdown(md.read_text(encoding="utf-8") if md.exists() else "See docs/decisions.md")
     st.subheader("Measured interval coverage")

@@ -1,4 +1,4 @@
-"""Matched rolling development, locked refit and retrospective Cook County replay."""
+"""Matched rolling development, locked refit and retrospective replay of later sales."""
 from __future__ import annotations
 
 import argparse
@@ -33,9 +33,10 @@ SNAPSHOT = "2026-11-25"
 LAGS = (LAG_DAYS, 180, 270)
 FEATURE_FILE = METRICS / "compact_features.csv"
 PROTOCOL = REPORTS / "hybrid_protocol.md"
+STUDY_FILE = METRICS / "hybrid_improvement" / "development_blends.csv"
 PREPARED = PROCESSED / "model_table_val.parquet"
 JOINED = INTERIM / "joined.parquet"
-HPI_FILE = ROOT / "research_notes/Best methods for house price prediction/chicago_hpi_releases.py"
+HPI_FILE = ROOT / "src/data/hpi_releases.py"
 EXCLUDED = {
     "prox_num_foreclosure_in_half_mile_past_5_years",
     "prox_num_foreclosure_per_1000_pin_past_5_years",
@@ -43,6 +44,11 @@ EXCLUDED = {
     "prox_nearest_vacant_land_km",
 }
 BASE = "LGBM_abs_full_rolling"
+# random search on the 2022 fold only (reports/hybrid_improvement.md); the tree counts match the defaults
+TUNED = {
+    "cat_abs": {"l2_leaf_reg": 10, "border_count": 254},
+    "xgb_sq": {"max_depth": 8, "min_child_weight": 1, "colsample_bytree": .5, "subsample": 1.0, "reg_lambda": 5.0},
+}
 JOBS = {
     **{f"LGBM_abs_{size}_{history}": (("lgbm_abs",), size, history, "")
        for history in ("frozen", "rolling") for size in ("100k", "200k", "full")},
@@ -52,6 +58,7 @@ JOBS = {
     "XGB_abs": (("xgb_abs",), "full", "rolling", ""),
     "Cat_abs": (("cat_abs",), "full", "rolling", ""),
     "LGBM_XGB_blend": (("lgbm_abs", "xgb_sq"), "full", "rolling", ""),
+    "Cat_LGBM_XGB_blend": (("cat_abs_tuned", "lgbm_abs", "xgb_sq_tuned"), "full", "rolling", ""),
     "LGBM_abs_HPI": (("lgbm_abs",), "full", "rolling", "hpi"),
     "LGBM_abs_comp": (("lgbm_abs",), "full", "rolling", "comp"),
     "AreaMedian": ((), "full", "rolling", "area"),
@@ -116,15 +123,19 @@ def estimator(name, smoke, threads, gpu):
                              num_leaves=127 if absolute else 63, min_child_samples=20 if absolute else 30,
                              random_state=SEED, n_jobs=threads, verbose=-1, learning_rate=.05,
                              subsample=.8, subsample_freq=1, colsample_bytree=.7, force_col_wise=True)
+    tuned = name.endswith("_tuned")
+    name = name.removesuffix("_tuned")
     if name.startswith("xgb"):
-        return XGBRegressor(objective="reg:absoluteerror" if name == "xgb_abs" else "reg:squarederror",
-                            device="cuda" if gpu else "cpu", n_jobs=threads, tree_method="hist",
-                            n_estimators=8 if smoke else 1200, learning_rate=.05, max_depth=6,
-                            min_child_weight=5, random_state=SEED, subsample=.8, colsample_bytree=.7)
-    return CatBoostRegressor(loss_function="MAE" if name == "cat_abs" else "RMSE",
-                             task_type="GPU" if gpu else "CPU", thread_count=threads,
-                             iterations=8 if smoke else 1500, learning_rate=.08, depth=6,
-                             random_seed=SEED, verbose=False, allow_writing_files=False)
+        model = XGBRegressor(objective="reg:absoluteerror" if name == "xgb_abs" else "reg:squarederror",
+                             device="cuda" if gpu else "cpu", n_jobs=threads, tree_method="hist",
+                             n_estimators=8 if smoke else 1200, learning_rate=.05, max_depth=6,
+                             min_child_weight=5, random_state=SEED, subsample=.8, colsample_bytree=.7)
+    else:
+        model = CatBoostRegressor(loss_function="MAE" if name == "cat_abs" else "RMSE",
+                                  task_type="GPU" if gpu else "CPU", thread_count=threads,
+                                  iterations=8 if smoke else 1500, learning_rate=.08, depth=6,
+                                  random_seed=SEED, verbose=False, allow_writing_files=False)
+    return model.set_params(**TUNED[name]) if tuned else model
 
 
 def hpi(frame, releases):
@@ -365,6 +376,20 @@ def development(args, sources, releases):
     return selection
 
 
+def study_selection(name, smoke):
+    """Selection taken from the blend study instead of a fresh development run."""
+    study = pd.read_csv(STUDY_FILE)
+    label = " + ".join(f"{m.removesuffix('_tuned')}:{'tuned' if m.endswith('_tuned') else 'base'}"
+                       for m in sorted(JOBS[name][0]))
+    rows = study.loc[study.candidate.eq(label) & study.fold.isin([f for f, _, _ in FOLDS])]
+    if len(rows) != len(FOLDS):
+        raise ValueError(f"{STUDY_FILE.name} has no development score for {name}")
+    count = len(sum(feature_groups(JOBS[name][3]), []))
+    return {"candidate": name, "development_MAE": float((rows.MAE * rows.n).sum() / rows.n.sum()),
+            "features": count, "original_features": count, "added_features": 0,
+            "spec": list(JOBS[name]), "smoke": smoke, "source": STUDY_FILE.relative_to(ROOT).as_posix()}
+
+
 def compare_reference(predictions, name, path):
     reference = pd.read_parquet(path)
     if name == "v3" and "pred_LightGBM" in reference:
@@ -487,6 +512,8 @@ def main(argv=None):
     parser.add_argument("--smoke", action="store_true")
     parser.add_argument("--reference", action="append", type=parse_reference, default=[])
     parser.add_argument("--inventory", action="store_true", help="Enumerate original features by candidate")
+    parser.add_argument("--candidate", choices=list(JOBS),
+                        help="Skip development and refit this candidate, scored in the blend study")
     args = parser.parse_args(argv)
     if args.inventory:
         print(json.dumps({name: sum(feature_groups(extra), []) for name, (models, _, _, extra) in JOBS.items()
@@ -508,7 +535,11 @@ def main(argv=None):
                                                                 "lightgbm", "xgboost", "catboost", "pyarrow",
                                                                 "joblib")},
                   "inputs": {path.relative_to(ROOT).as_posix(): _file_stamp(path) for path in paths},
-                  "references": {name: _file_stamp(path) for name, path in args.reference}}
+                  "references": {name: _file_stamp(path) for name, path in args.reference},
+                  "candidate_override": args.candidate}
+    if args.candidate:
+        paths.append(STUDY_FILE)
+        provenance["inputs"][STUDY_FILE.relative_to(ROOT).as_posix()] = _file_stamp(STUDY_FILE)
     identity = args.out / "run.json"
     if identity.exists() and json.loads(identity.read_text(encoding="utf-8")) != provenance:
         parser.error("Existing checkpoints have different inputs, code or options. Choose another --out directory.")
@@ -520,7 +551,8 @@ def main(argv=None):
     releases = runpy.run_path(str(HPI_FILE))["RELEASES"]
     with threadpool_limits(limits=args.threads):
         frame, args.history = load_development()
-        selection = development(args, frame, releases)
+        selection = study_selection(args.candidate, args.smoke) if args.candidate else development(args, frame,
+                                                                                                  releases)
         final = final_fit(args, frame, releases, selection)
         files = [path for path in sorted(args.out.iterdir()) if path.is_file()]
         publish_manifest(args.out / "manifest.json", files, **provenance, **final,

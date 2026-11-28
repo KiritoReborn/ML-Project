@@ -1,10 +1,10 @@
 ### Data
-- **Sales:** Cook County Assessor *Parcel Sales* (recorded deeds), single-family and small multi-family
+- **Sales:** County assessor *parcel sales* (recorded deeds), single-family and small multi-family
   classes (202–212, 234, 278, 295). Condominiums are out of scope.
 - **Property details:** Assessor residential characteristics for the tax year of the sale.
 - **Location:** Assessor parcel universe (coordinates, township, neighbourhood, school district, flood/noise
-  layers) and parcel proximity table (distances to CTA/Metra, lake, roads, etc.).
-- **Market context:** FRED – 30-year mortgage rate, Case-Shiller Chicago, FHFA Chicago HPI, Cook County
+  layers) and parcel proximity table (distances to transit, the lakefront, roads, etc.).
+- **Market context:** FRED – 30-year mortgage rate, regional Case-Shiller and FHFA house-price indices, county
   unemployment and Fed funds. Observation lags approximate availability, using the latest revisions.
 
 ### Cleaning

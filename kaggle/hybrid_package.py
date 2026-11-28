@@ -28,7 +28,7 @@ def bundle_members():
         "reports/hybrid_protocol.md",
         "reports/metrics/compact_features.csv",
         "data/processed/feature_registry.csv",
-        "research_notes/Best methods for house price prediction/chicago_hpi_releases.py",
+        "src/data/hpi_releases.py",
     })
     if "src/models/hybrid.py" not in paths:
         raise FileNotFoundError("Hybrid experiment source is required")
