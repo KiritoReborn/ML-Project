@@ -4,12 +4,14 @@ Predict the sale price of single-family and small multi-family homes from buildi
 characteristics, location, amenity access, recent local market activity and macro conditions,
 at the moment of sale. Also flag sales whose price differs sharply from the model's valuation.
 
-The app's selected model is the 102-input LightGBM–XGBoost blend. It uses rolling sales
-history and its own calibrated range. The tables below describe the broader benchmark
-pipeline. [Final model results](../reports/hybrid_results.md)
+The app's selected model is an equal-weight blend of tuned CatBoost, LightGBM and tuned XGBoost
+on 102 original inputs. It uses rolling sales history and its own calibrated range. On 2024–25
+sales it scores $80,357 MAE with history updating, or $90,166 with history frozen at June 2023.
+The tables below describe the broader benchmark pipeline.
+[Blend study and served bundle](../reports/hybrid_improvement.md) · [Earlier hybrid results](../reports/hybrid_results.md)
 
 ## Scope
-- **Sales:** Cook County Assessor recorded sales, 2015–2026, classes 202–212, 234, 278, 295
+- **Sales:** county assessor recorded sales, 2015–2026, classes 202–212, 234, 278, 295
   (condominiums excluded: their characteristics come from a different, much sparser table).
 - **Cleaning:** screened residential sales (≥ $10,000, warranty-type deeds, single parcel, no
   duplicate recordings, no land-only sales). Extreme and distressed sales are kept and flagged.
@@ -29,6 +31,7 @@ pipeline. [Final model results](../reports/hybrid_results.md)
 | Preprocessing | median / iterative imputation, one-hot (low cardinality), frequency encoding (high cardinality), scaling — fit on train only | `src/models/preprocessing.py` |
 | Baselines | global median, neighbourhood median of prior sales, OLS on core features | `src/models/baselines.py` |
 | Models | Ridge, Lasso, Decision Tree, Random Forest, AdaBoost, Gradient Boosting, HistGradientBoosting, XGBoost, LightGBM, CatBoost; PCA with vs without | `src/models/zoo.py`, `benchmark.py` |
+| Served model | CatBoost + LightGBM + XGBoost blend on all sales to June 2023, rolling as-of history with a 90-day lag | `src/models/hybrid.py`, `src/models/hybrid_history.py` |
 | Evaluation | $ and log metrics, tail errors, top-quartile classification, walk-forward by year, township-grouped CV | `src/evaluation/` |
 | Marked analyses | B compares observed and predicted values, including high-price sales. C compares accuracy, fit time, prediction time and size. E compares errors across segments. | `src/analysis/`, `reports/results_digest.md` |
 | Supporting analyses | A covers ablation and feature selection. F covers permutation importance, SHAP, partial dependence and ICE. | `src/analysis/` |
