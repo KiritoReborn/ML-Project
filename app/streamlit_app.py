@@ -31,6 +31,10 @@ st.html("""
     white-space: normal;
     overflow-wrap: anywhere;
 }
+[data-testid="stCaptionContainer"] {
+    opacity: 1;
+    color: #4b5563;
+}
 </style>
 """)
 
@@ -114,6 +118,12 @@ def load_hybrid(folder, run_id):
     evaluation = pd.read_csv(folder / "evaluation.csv")
     sales = pd.read_parquet(folder / "predictions.parquet")
     return model, history, interval, evaluation, sales
+
+
+@st.cache_resource(show_spinner=False)
+def tree_explainer(name, _model):
+    import shap
+    return shap.TreeExplainer(_model)
 
 
 def hybrid_coverage(evaluation, sales, band):
@@ -424,20 +434,24 @@ if page == "Model comparison":
         st.dataframe(t.style.format({"MAE": "${:,.0f}", "RMSE": "${:,.0f}", "R2": "{:.3f}", "MedAPE": "{:.1%}",
                                      "within_10pct": "{:.1%}", "log_RMSE": "{:.3f}", "bottom10_MedAPE": "{:.1%}",
                                      "top5_MedAPE": "{:.1%}", "top1_MedAPE": "{:.1%}", "fit_s": "{:.2f}s",
-                                     "median_ratio": "{:.3f}", "COD": "{:.2f}%",
-                                     "PRD": "{:.3f}", "PRB": "{:.3f}"}, na_rep="—"),
+                                     "median_ratio": "{:.3f}", "COD": "{:.2f}%", "PRD": "{:.3f}", "PRB": "{:.3f}",
+                                     "fit_rows": "{:,.0f}", "n_features": "{:,.0f}"}, na_rep="—"),
                      hide_index=True, width="stretch", column_config={
-                         "model": "Model", "run": "Run",
-                         "fit_rows": st.column_config.NumberColumn("Fit sales", format="localized"),
-                         "n_features": st.column_config.NumberColumn("Inputs", format="localized"),
+                         "model": "Model", "run": "Run", "R2": "R²", "within_10pct": "Within 10%",
+                         "fit_rows": "Fit sales", "n_features": "Inputs", "log_RMSE": "Log RMSE",
+                         "bottom10_MedAPE": "Cheapest 10% MedAPE", "top5_MedAPE": "Top 5% MedAPE",
+                         "top1_MedAPE": "Top 1% MedAPE", "fit_s": "Fit time", "median_ratio": "Median ratio",
                      })
     eff = METRICS / "efficiency.csv"
     if benchmark_models and eff.exists():
         e = pd.read_csv(eff)
-        chart(px.scatter(e, x="fit_s", y="test_MAE", size="size_mb", text="model", log_x=True,
-                                   title="Benchmark accuracy vs training time (bubble size shows model size)",
-                                   labels={"fit_s": "Training time (seconds)", "test_MAE": "Test MAE (USD)"}),
-                        width="stretch")
+        fig = px.scatter(e, x="fit_s", y="test_MAE", size="size_mb", text="model", log_x=True,
+                         title="Benchmark accuracy vs training time (bubble size shows model size)",
+                         labels={"fit_s": "Training time (seconds)", "test_MAE": "Test MAE (USD)"})
+        fig.update_traces(hovertemplate="%{text}<br>MAE $%{y:,.0f}<br>Training time %{x:,.3~f}s"
+                                        "<br>Model size %{marker.size:,.3~f} MB<extra></extra>")
+        fig.update_yaxes(tickprefix="$")
+        chart(fig, width="stretch")
 
 if page == "Explanation":
     explain_name = compact_interval["model"] if compact is not None else (
@@ -501,7 +515,7 @@ if page == "Explanation":
             pipe = artifact["pipeline"]
             pre, mdl = pipe.named_steps["pre"], pipe.named_steps["model"]
             Z = pd.DataFrame(pre.transform(X[artifact["features"]]), columns=pre.get_feature_names_out())
-            explainer = shap.TreeExplainer(mdl)
+            explainer = tree_explainer(explain_name, mdl)
             contributions = explainer.shap_values(Z, check_additivity=False)[0]
             base = np.asarray(explainer.expected_value).item() + np.log(artifact["smear"])
             if not np.isclose(base + contributions.sum(), explained_prediction):
@@ -538,8 +552,8 @@ if page == "Comparable sales":
         mapped = comp.dropna(subset=["lat", "lon"])
         if not mapped.empty:
             fig = px.scatter_map(mapped, lat="lat", lon="lon", color="sale_price",
-                                 hover_data={"sale_date": "|%b %d, %Y", "sale_price": "$,.0f",
-                                             "char_bldg_sf": ",.0f", "lat": False, "lon": False},
+                                 hover_data={"sale_date": "|%b %d, %Y", "sale_price": ":$,.0f",
+                                             "char_bldg_sf": ":,.0f", "lat": False, "lon": False},
                                  labels={"sale_price": "Sale price (USD)", "sale_date": "Sale date",
                                          "char_bldg_sf": "Building area (sqft)"},
                                  center=map_center(mapped), zoom=13, height=460, color_continuous_scale="Viridis")
@@ -547,10 +561,11 @@ if page == "Comparable sales":
             chart(fig, width="stretch")
         else:
             st.info("These sales lack map coordinates. Their details are listed below.")
-        st.dataframe(comp[["sale_date", "sale_price", "char_bldg_sf", "char_yrblt", "char_beds", "baths_total", "class"]],
+        st.dataframe(comp[["sale_date", "sale_price", "char_bldg_sf", "char_yrblt", "char_beds", "baths_total", "class"]]
+                     .round({"sale_price": 0}),
                      hide_index=True, width="stretch", column_config={
                          "sale_date": st.column_config.DateColumn("Sale date", format="MMM D, YYYY"),
-                         "sale_price": st.column_config.NumberColumn("Sale price (USD)", format="dollar"),
+                         "sale_price": st.column_config.NumberColumn("Sale price (USD)", format="localized"),
                          "char_bldg_sf": st.column_config.NumberColumn("Building area (sqft)", format="localized"),
                          "char_yrblt": "Year built", "char_beds": "Bedrooms", "baths_total": "Bathrooms",
                          "class": "Property class",
@@ -598,15 +613,16 @@ if page == "Price gaps":
             labels = {"gap_pct": "Sale price relative to estimate", "flag": "Range flag",
                       "actual_usd": "Sale price (USD)", "pred_usd": "Estimated price (USD)"}
             fig = px.histogram(g, x="gap_pct", color="flag", nbins=100, labels=labels)
-            fig.update_xaxes(tickformat=".0%")
+            fig.update_xaxes(tickformat=".0%", hoverformat=".0%")
             fig.update_yaxes(title="Sales")
+            fig.update_traces(hovertemplate="%{fullData.name}<br>Gap %{x}<br>%{y:,} sales<extra></extra>")
             chart(fig, width="stretch")
             st.caption("A 50% gap means the sale price was 50% above the model estimate.")
             gg = g.dropna(subset=["lat", "lon"]).round({"lat": 3, "lon": 3})
             if len(gg):
                 gg = gg.sample(min(5000, len(gg)), random_state=0)
                 fig = px.scatter_map(gg, lat="lat", lon="lon", color="flag", labels=labels,
-                                     hover_data={"actual_usd": "$,.0f", "pred_usd": "$,.0f", "gap_pct": ".1%",
+                                     hover_data={"actual_usd": ":$,.0f", "pred_usd": ":$,.0f", "gap_pct": ":.1%",
                                                  "lat": False, "lon": False},
                                      center=map_center(gg), zoom=9, height=460)
                 fig.update_layout(map_style=MAP_STYLE, margin=dict(t=8, b=8, l=0, r=0))
@@ -614,13 +630,14 @@ if page == "Price gaps":
                 st.caption(f"Map shows {len(gg):,} sampled sales with rounded coordinates.")
             st.caption("Sales below are ordered by the largest absolute percentage gaps.")
             display = g.sort_values("gap_pct", key=abs, ascending=False).head(500)
-            st.dataframe(display.drop(columns=["sale_id", "lat", "lon"]), hide_index=True, width="stretch",
+            st.dataframe(display.drop(columns=["sale_id", "lat", "lon"]).round({"pred_usd": 0, "lower": 0, "upper": 0}),
+                         hide_index=True, width="stretch",
                          column_config={
                              "sale_date": st.column_config.DateColumn("Sale date", format="MMM D, YYYY"),
-                             "actual_usd": st.column_config.NumberColumn("Sale price (USD)", format="dollar"),
-                             "pred_usd": st.column_config.NumberColumn("Estimated price (USD)", format="dollar"),
-                             "lower": st.column_config.NumberColumn("Range low (USD)", format="dollar"),
-                             "upper": st.column_config.NumberColumn("Range high (USD)", format="dollar"),
+                             "actual_usd": st.column_config.NumberColumn("Sale price (USD)", format="localized"),
+                             "pred_usd": st.column_config.NumberColumn("Estimated price (USD)", format="localized"),
+                             "lower": st.column_config.NumberColumn("Range low (USD)", format="localized"),
+                             "upper": st.column_config.NumberColumn("Range high (USD)", format="localized"),
                              "gap_pct": st.column_config.NumberColumn("Price gap", format="percent"),
                              "flag": "Range flag", "township_code": "Township code", "nbhd": "Neighbourhood",
                              "class": "Class", "char_bldg_sf": "Building area (sqft)", "age_at_sale": "Age at sale",
@@ -653,14 +670,17 @@ if page == "Methodology":
                   "sale_year": "Sale year", "property_type": "Property type"}
         breakdown = st.selectbox("Coverage breakdown", [key for key in groups if key in set(coverage.by)],
                                  format_func=groups.get)
-        shown = coverage.loc[coverage.by.eq(breakdown)].drop(columns="by")
+        shown = coverage.loc[coverage.by.eq(breakdown)].drop(columns="by").round({"median_width_usd": 0})
+        shown["split"] = shown["split"].replace({"test": "Test 2024–25", "drift_2026": "Drift 2026 (partial)",
+                                                 "calibration": "Calibration 2023", "val": "Validation 2023"})
         if breakdown == "township_code":
             shown["group"] = shown["group"].map(lambda code: town_names.get(code, code))
         st.dataframe(shown, hide_index=True, width="stretch",
                      column_config={
-                         "split": "Evaluation period", "group": "Group", "n": "Sales",
+                         "split": "Evaluation period", "group": "Group",
+                         "n": st.column_config.NumberColumn("Sales", format="localized"),
                          "coverage": st.column_config.NumberColumn("Coverage", format="percent"),
-                         "median_width_usd": st.column_config.NumberColumn("Median range width (USD)", format="dollar"),
+                         "median_width_usd": st.column_config.NumberColumn("Median range width (USD)", format="localized"),
                          "median_relative_width": st.column_config.NumberColumn("Median relative width", format="percent"),
                          "upper_miss_rate": st.column_config.NumberColumn("Above range", format="percent"),
                          "lower_miss_rate": st.column_config.NumberColumn("Below range", format="percent"),
