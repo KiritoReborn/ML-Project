@@ -454,6 +454,15 @@ def args_mismatch(match):
                 and np.allclose(match.sale_price, match.sale_price_ref, rtol=0, atol=1e-5))
 
 
+def calibration_interval(sale_prices, predictions, candidate, history_mode):
+    """Calibrate log residuals from the same history policy used at evaluation."""
+    predicted_log = np.log(predictions)
+    edges, lower, upper = residual_bands(predicted_log, np.log(sale_prices) - predicted_log)
+    return {"model": candidate, "history_mode": history_mode, "level": .90,
+            "pred_log_edges": edges, "res_q05": lower, "res_q95": upper,
+            "calibration_rows": len(predictions), "calibration_period": "July-December 2023"}
+
+
 def final_fit(args, train, releases, selection):
     name = selection["candidate"]
     spec = JOBS[name]
@@ -475,16 +484,18 @@ def final_fit(args, train, releases, selection):
     pcal = predict_valuation(model, history, cal)
     eval_rows = [dict(period="fit", **meta, **fit_score),
                  dict(period="cal", **meta, **score(cal, pcal, start))]
-    logcal = np.log(pcal)
-    edges, lo, hi = residual_bands(logcal, np.log(cal.sale_price.to_numpy()) - logcal)
-    interval = {"model": name, "level": .90, "pred_log_edges": edges, "res_q05": lo, "res_q95": hi,
-                "calibration_rows": len(cal), "calibration_period": "July–December 2023"}
+    actual_cal = cal.sale_price.to_numpy()
+    interval = calibration_interval(actual_cal, pcal, name, mode)
     replays = [(mode, model, history)]
     if freeze is None:
         embargo = MarketHistory(market.loc[~market.sale_date.between(FIT_END, TEST_START, inclusive="left")],
                                 SNAPSHOT)
         replays.extend([("fixed_June_2023", dict(model, freeze=FIT_END), history),
                         ("embargo_2023H2", model, embargo)])
+    intervals = {mode: interval}
+    for label, predictor, replay_history in replays[1:]:
+        predictions = predict_valuation(predictor, replay_history, cal)
+        intervals[label] = calibration_interval(actual_cal, predictions, name, label)
     results, frozen_deltas = [], []
     for period, cohort in [("test", later.loc[later.sale_date.ge(TEST_START) & later.sale_date.lt(DRIFT_START)]),
                            ("drift_2026", later.loc[later.sale_date.ge(DRIFT_START)])]:
@@ -495,9 +506,10 @@ def final_fit(args, train, releases, selection):
             pred = predict_valuation(predictor, replay_history, cohort)
             metrics = score(cohort, pred, start)
             pred_log = np.log(pred)
-            bucket = np.digitize(pred_log, edges)
-            lower = np.exp(pred_log + np.asarray(lo)[bucket])
-            upper = np.exp(pred_log + np.asarray(hi)[bucket])
+            band = intervals[label]
+            bucket = np.digitize(pred_log, band["pred_log_edges"])
+            lower = np.exp(pred_log + np.asarray(band["res_q05"])[bucket])
+            upper = np.exp(pred_log + np.asarray(band["res_q95"])[bucket])
             actual = cohort.sale_price.to_numpy()
             below, above = actual < lower, actual > upper
             eval_rows.append(dict(period=period, **dict(meta, history=label), **metrics,
@@ -528,6 +540,7 @@ def final_fit(args, train, releases, selection):
     joblib.dump(model, args.out / "model.joblib", compress=3)
     market.to_parquet(args.out / "history.parquet", index=False)
     atomic_json(args.out / "interval.json", interval)
+    atomic_json(args.out / "interval_histories.json", intervals)
     atomic_json(args.out / "features.json", dict(zip(("numeric", "categorical", "high_cardinality"),
                                                   model["groups"])))
     return {"fit_rows": meta["fit_rows"], "calibration_rows": len(cal), "history_mode": mode}

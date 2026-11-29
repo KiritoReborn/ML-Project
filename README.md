@@ -1,27 +1,32 @@
 # Real Estate Price Prediction
 
+[Final project report (PDF)](reports/Real_Estate_Valuation_Final_Report.pdf) · The PDF is also available
+under **Methodology** in the Streamlit app.
+
 The final predictor is an equal-weight blend of **tuned CatBoost, LightGBM and tuned XGBoost** with
 102 original inputs, fitted on 396,105 sales to June 2023. On 73,756 sales from 2024–25:
 
 | Market history used for 2024–25 sales | MAE | Median abs. % error | Within 10% | 90% range coverage |
 |---|---:|---:|---:|---:|
-| Frozen at June 2023 (training data only, comparable with the benchmark) | $90,166 | 16.05% | 32.67% | 85.57% |
-| Updating as of each sale, 90 days late (how the app values a property) | **$80,357** | **13.40%** | **39.29%** | **89.56%** |
+| Frozen at June 2023 (training data only, comparable with the benchmark) | $90,218 | 16.10% | 32.71% | 85.50% |
+| Updating as of each sale, 90 days late (how the app values a property) | **$80,493** | **13.42%** | **39.24%** | **89.63%** |
 
-Both settings use only sales recorded before the property being valued. Both ranges use the same
-calibration, fitted with updating history; the frozen setting's 85.57% coverage would need its own
-calibration before its range is quoted. The blend replaced the
-earlier LightGBM–XGBoost hybrid ($81,578 updating, $90,685 frozen) after the
-[blend study](reports/hybrid_improvement.md).
+Both settings use earlier sales under their respective history rules. The frozen replay in the
+table reuses the saved rolling-history range. A separate frozen-history calibration on
+July-December 2023 increased its test coverage to 85.94%. The
+[final selection](reports/final_model_selection.md) checked native CatBoost and a low-price
+correction against this blend. The [initial blend study](reports/hybrid_improvement.md)
+records the transition from the LightGBM-XGBoost pair.
 [Earlier hybrid results](reports/hybrid_results.md) · [Earlier bundle retrieval](reports/hybrid_kaggle.md)
 
 Hedonic valuation of residential property sales (2015–2026) from public assessor records, with
 building characteristics, parcel location, amenity distances and lagged FRED macro series.
-Models range from neighbourhood-median and OLS baselines to Random Forest and six boosting libraries,
+Models range from neighbourhood-median and OLS baselines to Random Forest and six boosting implementations,
 evaluated on chronological splits with documented availability limits. A Streamlit app serves the
 trained models with a calibrated price range, model comparison, SHAP explanations and comparable sales.
 
-Overview and status: [docs/overview.md](docs/overview.md) · design decisions: [docs/decisions.md](docs/decisions.md)
+Overview and status: [docs/overview.md](docs/overview.md) · design decisions: [docs/decisions.md](docs/decisions.md) ·
+Topic 7 evidence: [docs/topic7_rubric_review.md](docs/topic7_rubric_review.md)
 
 ## Setup
 ```bash
@@ -47,6 +52,12 @@ The pipeline does not build the served blend. The `src.models.hybrid` command ab
 `artifacts/hybrid-v1` from the prepared tables and `reports/metrics/hybrid_improvement/`, and the app
 serves it when that folder holds a completed manifest; otherwise it falls back to the benchmark model.
 XGBoost models trained on a GPU are rebuilt for the CPU when they load.
+
+To train the optional [form-adjusted estimate](docs/topic7_rubric_review.md#validated-form-adjustment),
+run `python -m research_notes.form_adjustment_study` with a verified three-model bundle and feature
+store. Streamlit shows the extra estimate and its own range for complete basic forms without a PIN
+or additional property overrides.
+
 Data are not in Git. Every downloaded file is logged with its URL, query, row count and SHA-256 in
 `data/manifests/sources.csv`.
 The app validates the completed benchmark, interval and feature-store manifests against their
@@ -56,6 +67,12 @@ features, rerun the stages from `benchmark` before reopening the app.
 For the prepared-data GPU run, build the private code dataset and kernel locally with the [Kaggle runner](kaggle/README.md). Its run status records resumable stage checkpoints.
 
 ## Data
+
+[Outlier preprocessing audit](reports/outlier_preprocessing.md)
+
+The reported benchmark and served models use the archived 505,335-sale model table. The
+validated rebuild contains 504,953 sales and is staged separately for a future refit.
+
 Residential sales from the Cook County Assessor (Illinois) open-data portal, joined with the
 assessor's building characteristics, parcel locations and amenity distances, plus lagged FRED
 macro series. Single-family and small multi-family homes, 2015–2026. Sources and caveats:

@@ -88,12 +88,14 @@ The common benchmark uses training medians, explicit indicators for key missing 
 
 ## Spatial generalisation (5-fold GroupKFold by township, training period)
 
+Each fold rebuilds price history from fitting rows and excludes any fitting sale whose parcel appears in validation. The table gives the unweighted mean of each fold metric.
+
 | model                     |         MAE |   MedAPE |     R2 |
 |:--------------------------|------------:|---------:|-------:|
-| LightGBM                  |  71,161.434 |    0.178 |  0.788 |
-| Ridge                     |  84,446.601 |    0.205 |  0.656 |
 | LightGBM_no_local_history |  92,407.967 |    0.244 |  0.683 |
+| LightGBM                  |  99,658.086 |    0.246 |  0.636 |
 | Ridge_no_local_history    | 115,031.326 |    0.288 |  0.576 |
+| Ridge                     | 116,758.888 |    0.259 |  0.529 |
 | CountyMedian              | 193,916.563 |    0.465 | -0.092 |
 
 ## Price-band classification (test)

@@ -28,6 +28,19 @@ and flagged. Screening can retain non-arm's-length transactions.
 - Earlier compact and benchmark models use market features frozen at June 30, 2023. Their scores and
   explanation charts are labelled by model. The FRED series above belong to earlier benchmark experiments.
 
+### Final evaluation
+
+The selected valuation blend gives equal weight to CatBoost, LightGBM and XGBoost. For the
+coursework result, sale-derived history freezes at June 2023. On 73,756 test sales in 2024-25,
+the frozen-history blend achieved **$90,218 MAE** and **16.10% median absolute percentage error**.
+The app uses rolling market history with a 90-day availability assumption. Its separate replay
+recorded **$80,493 MAE** and **13.42% median absolute percentage error**.
+
+The matched coursework benchmark fits the same sampled training transactions for all 13 models.
+HistGradientBoosting led that comparison at **$94,617 MAE**. The final blend fits a larger
+sample. The evaluated dataset and the separately verified cleanup rebuild are documented
+in the final report.
+
 ### Benchmark diagnostics
 PPE10 is the share of predictions within 10% of the sale price. Ratio diagnostics use predicted
 value divided by sale price. The median ratio measures valuation level, COD measures spread in

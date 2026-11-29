@@ -80,3 +80,23 @@ def test_frequency_encoder_fit_on_train_only():
     enc = FrequencyEncoder().fit(pd.DataFrame({"z": ["x", "x", "y", "y"]}))
     out = enc.transform(pd.DataFrame({"z": ["x", "new"]}))
     assert out[0, 0] == 0.5 and out[1, 0] == 0.0
+
+
+def test_spatial_history_purges_held_out_prices_and_cross_township_parcels():
+    from src.evaluation.generalisation import spatial_history
+
+    frame = _toy_sales().assign(lat=41.8, lon=-87.7, is_multifamily=0)
+    frame.loc[[2, 3], "township_code"] = "held_out"
+    train = frame.loc[[0, 1, 4, 5]]
+    hold = frame.loc[[2, 3]]
+    fit, validation = spatial_history(train, hold)
+    changed_fit, changed_validation = spatial_history(train, hold.assign(sale_price=99_000_000))
+
+    assert fit.index.tolist() == [1, 4, 5]  # Earlier sale of held-out parcel A is excluded.
+    assert validation["prev_logp"].isna().all()
+    assert validation["town_med_logp_12m"].isna().all()
+    assert np.isclose(validation.loc[3, "nbhd_med_logp_12m"], np.log(200_000))
+    assert np.isclose(fit.loc[4, "nbhd_med_logp_12m"], np.log(200_000))
+    pd.testing.assert_frame_equal(fit, changed_fit)
+    pd.testing.assert_frame_equal(validation.drop(columns="sale_price"),
+                                  changed_validation.drop(columns="sale_price"))

@@ -1,0 +1,10 @@
+{
+  "nominees": {
+    "rolling": "native_blend",
+    "frozen": "native_blend"
+  },
+  "selected": {
+    "rolling": "base",
+    "frozen": "base"
+  }
+}

@@ -36,6 +36,10 @@ def clean_values(df: pd.DataFrame) -> dict:
         bad = df[c].notna() & ((df[c] < lo) | (df[c] > hi))
         report[c] = int(bad.sum())
         df.loc[bad, c] = np.nan
+    # The total room count and its bedroom subset disagree; either field could be wrong.
+    bad = df["char_beds"].gt(df["char_rooms"])
+    report["bedrooms_exceed_total_rooms"] = int(bad.sum())
+    df.loc[bad, ["char_beds", "char_rooms"]] = np.nan
     bad = df["char_yrblt"].notna() & ((df["char_yrblt"] < 1830) | (df["char_yrblt"] > df["sale_year"] + 1))
     report["char_yrblt"] = int(bad.sum())
     df.loc[bad, "char_yrblt"] = np.nan

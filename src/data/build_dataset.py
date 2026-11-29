@@ -13,7 +13,7 @@ from src.models.data import price_deciles
 
 
 def _bool(s: pd.Series) -> pd.Series:
-    return s.astype(str).str.lower().isin(["true", "1", "1.0", "t", "yes"])
+    return s.astype("string").str.strip().str.lower().isin(["true", "1", "1.0", "t", "yes"])
 
 
 def _num(df: pd.DataFrame, cols) -> None:
@@ -24,7 +24,7 @@ def _num(df: pd.DataFrame, cols) -> None:
 
 def load_and_clean_sales() -> tuple[pd.DataFrame, list[tuple[str, int]]]:
     s = pd.read_parquet(RAW / "sales" / "sales.parquet")
-    s["pin"] = s["pin"].str.zfill(14)
+    s["pin"] = s["pin"].astype("string").str.strip().str.zfill(14)
     s["sale_date"] = pd.to_datetime(s["sale_date"], errors="coerce")
     s["sale_year"] = s["sale_date"].dt.year
     _num(s, ["sale_price", "num_parcels_sale"])
@@ -39,9 +39,12 @@ def load_and_clean_sales() -> tuple[pd.DataFrame, list[tuple[str, int]]]:
         s = s[mask]
         funnel.append((label, len(s)))
 
-    step(s["sale_date"].notna() & s["sale_price"].notna(), "valid sale date and price")
+    step(s["sale_date"].notna() & np.isfinite(s["sale_price"]), "valid sale date and finite price")
+    valid_pin = s["pin"].str.fullmatch(r"[0-9]{14}", na=False) & s["pin"].ne("0" * 14)
+    step(valid_pin, "valid parcel identifier (14 digits, including leading zeros)")
     step(~s.duplicated(subset=["doc_no", "pin"]) | s["doc_no"].isna(), "drop exact duplicate deed rows (same doc_no + PIN)")
-    step(s["sale_price"] >= CFG["min_price"], f"price >= ${CFG['min_price']:,} (non-market / nominal transfers)")
+    step(s["sale_price"] >= CFG["min_price"], f"price >= ${CFG['min_price']:,}")
+    step(~s["sale_filter_less_than_10k"], "drop assessor-flagged nominal transfers")
     step(~s["sale_filter_deed_type"], "drop quit-claim / executor / other non-warranty deeds (assessor deed-type filter)")
     step(~s["is_multisale"] & (s["num_parcels_sale"].fillna(1) <= 1), "single-parcel sales only (multi-parcel price not attributable)")
     step(~s["sale_filter_same_sale_within_365"], "drop same PIN re-sold at same price within 365 days (duplicate recording)")
@@ -54,8 +57,9 @@ def load_and_clean_sales() -> tuple[pd.DataFrame, list[tuple[str, int]]]:
     # distressed sales are kept and flagged; flag is for error analysis only, not a feature
     s["flag_distressed"] = s["mydec_deed_type"].isin(
         ["Judicial Sale", "Special Warranty Deed", "Sheriff's Deed"])
-    # extreme prices are flagged, not dropped
-    lo, hi = s["sale_price"].quantile([0.001, 0.999])
+    # Fix the diagnostic bounds using the training years; retain real sales in both tails.
+    training = s.loc[s["sale_year"].between(*CFG["years"]["train"]), "sale_price"]
+    lo, hi = training.quantile([0.001, 0.999])
     s["flag_extreme_low"] = s["sale_price"] < lo
     s["flag_extreme_high"] = s["sale_price"] > hi
     s["sale_id"] = s["pin"] + "_" + s["sale_date"].dt.strftime("%Y%m%d")
@@ -236,7 +240,7 @@ def main() -> None:
     lines = ["# Cleaning funnel\n", "| Step | Rows remaining |", "|---|---|"]
     lines += [f"| {lbl} | {n:,} |" for lbl, n in funnel]
     lines.append(f"\nRows dropped for missing building record: {n_before - len(df):,}")
-    lines.append(f"\nExtreme-price sales **flagged but kept**: low {int(df['flag_extreme_low'].sum()):,}, "
+    lines.append(f"\nSales outside the training-year 0.1% and 99.9% price quantiles **flagged but kept**: low {int(df['flag_extreme_low'].sum()):,}, "
                  f"high {int(df['flag_extreme_high'].sum()):,}")
     (REPORTS / "cleaning_funnel.md").write_text("\n".join(lines), encoding="utf-8")
     print("\n".join(lines))

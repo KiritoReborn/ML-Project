@@ -13,7 +13,7 @@ from sklearn.tree import DecisionTreeRegressor
 from xgboost import XGBRegressor
 
 from src.config import SEED, gpu_available
-from src.models.baselines import MedianBaseline, NeighbourhoodMedianBaseline, core_preprocessor
+from src.models.baselines import RIDGE_ALPHAS, MedianBaseline, NeighbourhoodMedianBaseline, core_preprocessor
 from src.models.preprocessing import preprocessor
 
 BASELINES = ("Median", "NbhdMedian", "OLS_core")
@@ -46,7 +46,7 @@ def zoo(quick: bool = False) -> dict:
         "Median": ("none", None, lambda **k: MedianBaseline(), [{}]),
         "NbhdMedian": ("none", None, lambda **k: NeighbourhoodMedianBaseline(), [{}]),
         "OLS_core": ("core", None, lambda **k: LinearRegression(), [{}]),
-        "Ridge": ("full", True, lambda **k: Ridge(**k), [{"alpha": a} for a in ([10] if q else [1, 10, 100])]),
+        "Ridge": ("full", True, lambda **k: Ridge(**k), [{"alpha": a} for a in ((10,) if q else RIDGE_ALPHAS)]),
         "Lasso": ("full", True, lambda **k: Lasso(max_iter=2000, tol=1e-3, selection="random",
                                                   random_state=SEED, **k),
                   [{"alpha": a} for a in ([0.001] if q else [0.0003, 0.002])]),
