@@ -49,7 +49,7 @@ def app_artifacts(monkeypatch, tmp_path):
         {"model": ["DecisionTree"], "pred_log": [12.0], "pred_usd": [np.exp(12)]}))
     monkeypatch.setattr(predict, "interval_for", lambda _, interval=None: (
         (200_000, 400_000) if interval else (100_000, 200_000)))
-    monkeypatch.setattr(predict, "comparables", lambda *args: pd.DataFrame())
+    monkeypatch.setattr(predict, "comparables", lambda *args, **kwargs: pd.DataFrame())
     benchmark = pd.DataFrame({"model": ["DecisionTree"], "split": ["test"], **{c: [.1] for c in [
         "MAE", "RMSE", "R2", "MedAPE", "within_10pct", "log_RMSE",
         "bottom10_MedAPE", "top5_MedAPE", "top1_MedAPE", "fit_s", "median_ratio", "COD", "PRD", "PRB",
@@ -149,7 +149,8 @@ def test_compact_valuation_uses_its_own_range_coverage_and_flags(monkeypatch, ap
     assert view(app, 6).dataframe[0].value["coverage"].iloc[0] == .87
 
     def missing_benchmark():
-        raise RuntimeError("Benchmark artifacts missing")
+        # a GPU-trained booster can fail this way while loading on a CPU-only machine
+        raise OSError("Benchmark artifacts missing")
 
     monkeypatch.setattr(predict, "models", missing_benchmark)
     app = run_app()
@@ -164,7 +165,7 @@ def test_comparable_table_keeps_sales_without_map_coordinates(monkeypatch, app_a
         "char_bldg_sf": [1_200], "char_yrblt": [1960], "char_beds": [3], "baths_total": [1.5],
         "class": ["203"], "lat": [np.nan], "lon": [np.nan],
     })
-    monkeypatch.setattr(predict, "comparables", lambda *_: comparables)
+    monkeypatch.setattr(predict, "comparables", lambda *_, **__: comparables)
 
     app = run_app()
     assert not app.exception
@@ -179,7 +180,7 @@ def test_maps_center_on_cook_county_and_round_flag_coordinates(monkeypatch, app_
         "char_bldg_sf": [1_200], "char_yrblt": [1960], "char_beds": [3], "baths_total": [1.5],
         "class": ["203"], "lat": [42.123], "lon": [-88.123],
     })
-    monkeypatch.setattr(predict, "comparables", lambda *_: sale)
+    monkeypatch.setattr(predict, "comparables", lambda *_, **__: sale)
     sale.assign(flag="sold below model value", township_code="1", sale_id="test", lat=42.123456,
                 lon=-88.123456, gap_pct=-.4, actual_usd=180_000, pred_usd=300_000).to_parquet(
         tmp_path / "discrepancy_flags.parquet", index=False)

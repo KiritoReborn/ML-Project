@@ -21,6 +21,7 @@ from xgboost import XGBRegressor
 from src.analysis.discrepancy import residual_bands
 from src.config import INTERIM, METRICS, PROCESSED, REPORTS, ROOT, SEED, _file_stamp, publish_manifest, read_manifest
 from src.evaluation.metrics import regression_metrics, smearing
+from src.models import portable
 from src.models.data import stratified_train_sample
 from src.models.hybrid_history import COMP_COLUMNS, HISTORY_COLUMNS, LAG_DAYS, MarketHistory, hpi_offset, month_number
 from src.models.zoo import make_pipeline
@@ -220,7 +221,7 @@ def load_bundle(folder):
     if manifest["version"] != 1 or manifest["smoke"]:
         raise ValueError("A full version-1 hybrid bundle is required")
     model, history, interval = files
-    return (joblib.load(model), MarketHistory(pd.read_parquet(history), manifest["snapshot"], manifest["lag_days"]),
+    return (portable.load(model), MarketHistory(pd.read_parquet(history), manifest["snapshot"], manifest["lag_days"]),
             json.loads(interval.read_text(encoding="utf-8")))
 
 
