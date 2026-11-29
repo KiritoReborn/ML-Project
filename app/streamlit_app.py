@@ -16,7 +16,6 @@ import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
-from xgboost.core import XGBoostError
 
 from src.config import ARTIFACTS, FIGS, METRICS, PREDICTIONS, RUN_MANIFEST, read_manifest
 from src.inference import predict
@@ -153,13 +152,13 @@ try:
     benchmark_models, benchmark_interval = predict.models()
     if RUN_MANIFEST.is_file():
         benchmark_run = json.loads(RUN_MANIFEST.read_text(encoding="utf-8"))
-except (RuntimeError, XGBoostError) as exc:
+except Exception as exc:  # optional models must not stop the served valuation
     benchmark_error = f"Benchmark comparison unavailable. {exc}"
 
 compact = None
 try:
     compact, compact_interval = predict.compact_model()
-except RuntimeError:
+except Exception:
     compact_interval = None
 
 hybrid_folder = Path(os.environ.get("RE_HYBRID_BUNDLE", ARTIFACTS / "hybrid-v1")).expanduser().resolve()
@@ -180,7 +179,7 @@ if (hybrid_folder / "manifest.json").is_file():
             raise ValueError("The selected history policy needs one matched test report.")
         coverage = hybrid_coverage(selection, sales, band)
         hybrid_run, hybrid_model, interval = manifest, model, band
-    except (RuntimeError, ValueError, OSError, KeyError, ImportError, XGBoostError) as exc:
+    except Exception as exc:
         hybrid_error = f"Hybrid valuation unavailable. {exc}"
 
 if hybrid_run is None:
@@ -540,15 +539,16 @@ if page == "Explanation":
                                    title=f"{explain_name} permutation importance (test data)"), width="stretch")
 
 if page == "Comparable sales":
-    comp = predict.comparables(nbhd, ts, bldg) if vdate else pd.DataFrame()
+    min_days = lag if hybrid_run is not None else 30
+    comp = predict.comparables(nbhd, ts, bldg, min_days=min_days) if vdate else pd.DataFrame()
     st.subheader(f"Earlier sales in neighbourhood {nbhd}")
     if hybrid_run is not None:
-        st.caption("This map uses the feature store's neighbourhood sale records for context. "
-                   "The hybrid model applies its own history cutoff and sale lag.")
+        st.caption(f"Sales are shown only once they would be known under the model's {lag}-day availability lag.")
     if not comp.empty:
         ranking = "Ranked by the closest building area, then by most recent sale." if pd.notna(bldg) else (
             "Ranked by most recent sale because the subject's building area is blank.")
-        st.caption(f"{len(comp)} sales from 31–730 days before valuation. {ranking} Coordinates are rounded to about 100 m.")
+        st.caption(f"{len(comp)} sales from {min_days + 1}–730 days before valuation. {ranking} "
+                   "Coordinates are rounded to about 100 m.")
         mapped = comp.dropna(subset=["lat", "lon"])
         if not mapped.empty:
             fig = px.scatter_map(mapped, lat="lat", lon="lon", color="sale_price",
@@ -577,7 +577,7 @@ if page == "Comparable sales":
                        f"${(known_area.sale_price / known_area.char_bldg_sf).median():,.0f} "
                        f"across {len(known_area)} sales with building area.")
     elif vdate:
-        st.info("No screened sales were recorded in this neighbourhood 31–730 days before the selected date. "
+        st.info(f"No screened sales were recorded in this neighbourhood {min_days + 1}–730 days before the selected date. "
                 "Try another valuation date or neighbourhood.")
     else:
         st.info("Choose a valuation date to see earlier sales.")

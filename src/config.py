@@ -54,6 +54,20 @@ def _file_stamp(path):
     return _content_hash(path.resolve(), stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
 
 
+TEXT_SUFFIXES = {".csv", ".json", ".md", ".txt", ".yaml"}
+
+
+def _matches(path, stamp):
+    """Exact hash, or for text files the same content with only CRLF/LF line endings changed."""
+    if _file_stamp(path) == stamp:
+        return True
+    if path.suffix.lower() not in TEXT_SUFFIXES:
+        return False
+    data = path.read_bytes()
+    lf = data.replace(b"\r\n", b"\n")
+    return stamp in {hashlib.sha256(lf).hexdigest(), hashlib.sha256(lf.replace(b"\n", b"\r\n")).hexdigest()}
+
+
 def _relative(path, base):
     return Path(os.path.relpath(path, base)).as_posix()
 
@@ -79,10 +93,10 @@ def read_manifest(path, required=()):
             artifact = path.parent / name
             if isinstance(stamp, list):  # legacy size and nanosecond timestamp
                 stat = artifact.stat()
-                actual = [stat.st_size, stat.st_mtime_ns]
+                unchanged = [stat.st_size, stat.st_mtime_ns] == stamp
             else:
-                actual = _file_stamp(artifact)
-            if actual != stamp:
+                unchanged = _matches(artifact, stamp)
+            if not unchanged:
                 raise ValueError("files changed")
         return manifest
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:

@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 from functools import lru_cache
 
-import joblib
 import numpy as np
 import pandas as pd
 from xgboost import XGBRegressor
@@ -14,6 +13,7 @@ from src.config import FEATURE_STORE as STORE
 from src.config import INTERVAL_MANIFEST, METRICS, MODELS, RUN_MANIFEST, STORE_MANIFEST, read_manifest
 from src.features.engineer import LOOP, frozen_window_month, haversine_km
 from src.inference.feature_store import STORE_FILES
+from src.models import portable
 from src.models.data import VAL_END, feature_lists
 
 
@@ -43,7 +43,7 @@ def models():
 
 @lru_cache(maxsize=1)
 def _models(names, interval_id, production):
-    arts = {name: joblib.load(MODELS / f"{name}.joblib") for name in names}
+    arts = {name: portable.load(MODELS / f"{name}.joblib") for name in names}
     for artifact in arts.values():
         pipeline = artifact["pipeline"]
         estimator = pipeline.steps[-1][1] if hasattr(pipeline, "steps") else pipeline
@@ -71,7 +71,7 @@ def compact_model():
 
 @lru_cache(maxsize=1)
 def _compact_model(run_id, model_path, interval_path, feature_path, production, feature_count):
-    artifact = joblib.load(model_path)
+    artifact = portable.load(model_path)
     interval = json.loads(interval_path.read_text(encoding="utf-8"))
     features = pd.read_csv(feature_path, usecols=["feature"])["feature"].tolist()
     if interval["model"] != production or artifact["features"] != features or len(set(features)) != feature_count:
@@ -180,9 +180,11 @@ def interval_for(pred_log: float, *, interval=None):
             float(np.exp(pred_log + interval["res_q95"][d])))
 
 
-def comparables(nbhd: str, valuation_date: pd.Timestamp, bldg_sf: float, k: int = 15) -> pd.DataFrame:
+def comparables(nbhd: str, valuation_date: pd.Timestamp, bldg_sf: float, k: int = 15,
+                min_days: int = 30) -> pd.DataFrame:
+    """Earlier sales in the neighbourhood recorded at least min_days before valuation."""
     c = store()["comps"]
-    c = c[(c["nbhd"] == nbhd) & (c["sale_date"] < valuation_date - pd.Timedelta(days=30))
+    c = c[(c["nbhd"] == nbhd) & (c["sale_date"] < valuation_date - pd.Timedelta(days=min_days))
           & (c["sale_date"] >= valuation_date - pd.Timedelta(days=730))].copy()
     c["sqft_diff"] = (c["char_bldg_sf"] - bldg_sf).abs()
     return c.sort_values(["sqft_diff", "sale_date"], ascending=[True, False]).head(k)

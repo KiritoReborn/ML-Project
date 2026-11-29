@@ -8,7 +8,9 @@ The final predictor is an equal-weight blend of **tuned CatBoost, LightGBM and t
 | Frozen at June 2023 (training data only, comparable with the benchmark) | $90,166 | 16.05% | 32.67% | 85.57% |
 | Updating as of each sale, 90 days late (how the app values a property) | **$80,357** | **13.40%** | **39.29%** | **89.56%** |
 
-Both settings use only sales recorded before the property being valued. The blend replaced the
+Both settings use only sales recorded before the property being valued. Both ranges use the same
+calibration, fitted with updating history; the frozen setting's 85.57% coverage would need its own
+calibration before its range is quoted. The blend replaced the
 earlier LightGBM–XGBoost hybrid ($81,578 updating, $90,685 frozen) after the
 [blend study](reports/hybrid_improvement.md).
 [Earlier hybrid results](reports/hybrid_results.md) · [Earlier bundle retrieval](reports/hybrid_kaggle.md)
@@ -37,9 +39,14 @@ python -m src.pipeline --only eda,explain
 python -m src.pipeline --list          # stage names
 python -m src.pipeline --quick         # small samples and grids: fast end-to-end check
 python -m src.pipeline --keep-going    # on a failure, skip only the stages that depend on it
-streamlit run app/streamlit_app.py     # UI (needs a finished pipeline run)
+python -m src.models.hybrid --out artifacts/hybrid-v1 --candidate Cat_LGBM_XGB_blend --threads 8 [--gpu]
+streamlit run app/streamlit_app.py     # UI (needs a finished pipeline run and the hybrid bundle)
 pytest -q tests
 ```
+The pipeline does not build the served blend. The `src.models.hybrid` command above refits it into
+`artifacts/hybrid-v1` from the prepared tables and `reports/metrics/hybrid_improvement/`, and the app
+serves it when that folder holds a completed manifest; otherwise it falls back to the benchmark model.
+XGBoost models trained on a GPU are rebuilt for the CPU when they load.
 Data are not in Git. Every downloaded file is logged with its URL, query, row count and SHA-256 in
 `data/manifests/sources.csv`.
 The app validates the completed benchmark, interval and feature-store manifests against their

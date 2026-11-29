@@ -9,8 +9,9 @@ from src import config
 from src.data import build_dataset
 from src.evaluation import generalisation
 from src.features import engineer
+from src.inference import predict
 from src.inference.predict import build_row
-from src.models import benchmark, data
+from src.models import benchmark, data, portable
 from src.models.baselines import MedianBaseline, NeighbourhoodMedianBaseline
 
 
@@ -245,3 +246,38 @@ def test_parcel_quality_checks_use_adjacent_dated_records_and_both_conversion_di
     checks = engineer.parcel_consistency_checks(df).groupby("check")[["eligible", "flagged"]].sum()
     assert checks.loc["repeat_parcel_area_ratio_within_5pct_of_sqft_per_sqm"].tolist() == [2, 2]
     assert checks.loc["repeat_parcel_coordinate_shift_over_1km"].tolist() == [2, 1]
+
+
+def test_manifest_accepts_line_ending_changes_but_not_content_changes(tmp_path):
+    table = tmp_path / "metrics.csv"
+    marker = tmp_path / "run.json"
+    table.write_bytes(b"model,MAE\r\nRidge,1\r\n")
+    config.publish_manifest(marker, [table])
+    table.write_bytes(b"model,MAE\nRidge,1\n")
+    config.read_manifest(marker, [table])
+    table.write_bytes(b"model,MAE\nRidge,2\n")
+    with pytest.raises(RuntimeError, match="Incomplete or stale"):
+        config.read_manifest(marker, [table])
+
+
+def test_comparables_respect_the_availability_lag(monkeypatch):
+    sales = pd.DataFrame({"nbhd": ["n1"] * 3, "char_bldg_sf": [1000.0] * 3,
+                          "sale_date": pd.to_datetime(["2025-05-15", "2025-02-15", "2022-01-01"])})
+    monkeypatch.setattr(predict, "store", lambda: {"comps": sales})
+    when = pd.Timestamp("2025-06-01")
+    assert len(predict.comparables("n1", when, 1000)) == 1
+    assert len(predict.comparables("n1", when, 1000, min_days=90)) == 1
+    assert predict.comparables("n1", when, 1000, min_days=120).empty
+    assert len(predict.comparables("n1", when, 1000, min_days=10)) == 2
+
+
+def test_portable_load_matches_joblib_for_xgboost(tmp_path):
+    from xgboost import XGBRegressor
+
+    rng = np.random.default_rng(0)
+    x = rng.normal(size=(200, 3))
+    model = XGBRegressor(n_estimators=20, max_depth=3).fit(x, x[:, 0] * 2 + rng.normal(size=200))
+    path = tmp_path / "model.joblib"
+    joblib.dump({"pipeline": model}, path)
+    restored = portable.load(path)["pipeline"]
+    np.testing.assert_allclose(restored.predict(x), model.predict(x), rtol=1e-6)
