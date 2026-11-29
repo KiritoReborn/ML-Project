@@ -1,0 +1,12 @@
+{
+  "rolling": {
+    "cutoff": 400000,
+    "strength": 0.5,
+    "correction_fit_rows": 38726
+  },
+  "frozen": {
+    "cutoff": 400000,
+    "strength": 0.5,
+    "correction_fit_rows": 38726
+  }
+}

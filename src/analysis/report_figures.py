@@ -27,6 +27,21 @@ def period_comparison(per):
     return piv.reindex(columns=[s for s in periods if s in piv])
 
 
+def spatial_summary(folds):
+    averages = folds.groupby("model")[["MAE", "MedAPE", "R2"]].mean().sort_values("MAE")
+    fig, ax = plt.subplots(figsize=(10, 4))
+    (averages["MedAPE"] * 100).plot.barh(ax=ax)
+    ax.set_xlabel("Mean fold MedAPE (%)")
+    ax.set_title("Five township holdouts with fold-specific price history")
+    _save(fig, "spatial_cv")
+    return [
+        "## Spatial generalisation (5-fold GroupKFold by township, training period)\n",
+        "Each fold rebuilds price history from fitting rows and excludes any fitting sale whose "
+        "parcel appears in validation. The table gives the unweighted mean of each fold metric.\n",
+        averages.to_markdown(floatfmt=",.3f"), "",
+    ]
+
+
 def main() -> None:
     run = read_manifest(RUN_MANIFEST, [METRICS / "benchmark_test.csv"])
     mode = "Quick" if run["quick"] else "Full"
@@ -104,12 +119,9 @@ def main() -> None:
             md += ["## Development walk-forward (fit on earlier years, score on year Y)\n",
                    w.pivot(index="test_year", columns="model", values="MedAPE").to_markdown(floatfmt=".3f"), ""]
 
-    p = METRICS / "spatial_cv.csv"
-    if p.exists():
-        s = pd.read_csv(p).groupby("model")[["MAE", "MedAPE", "R2"]].mean().sort_values("MAE")
-        fig, ax = plt.subplots(figsize=(10, 4)); (s["MedAPE"] * 100).plot.barh(ax=ax); ax.set_xlabel("MedAPE %")
-        ax.set_title("GroupKFold by township (unseen townships)"); _save(fig, "spatial_cv")
-        md += ["## Spatial generalisation (5-fold GroupKFold by township, training period)\n", s.to_markdown(floatfmt=",.3f"), ""]
+    spatial = METRICS / "spatial_cv.csv"
+    if spatial.exists():
+        md += spatial_summary(pd.read_csv(spatial))
 
     p = METRICS / "classification_benchmark.csv"
     if p.exists():

@@ -25,6 +25,44 @@ def test_cpi_columns_are_removed_even_from_existing_joined_data(monkeypatch):
     assert list(engineer.base_table(verbose=False).filter(like="macro_")) == ["macro_fedfunds"]
 
 
+def test_sale_cleaning_removes_invalid_records_and_keeps_real_price_tails(monkeypatch):
+    frame = pd.DataFrame({
+        "pin": [" 1 ", "2", "3", "4", "5", "oops", "00000000000000", "6", "7"],
+        "sale_date": pd.to_datetime(["2020-01-01", "2021-01-01"] + ["2024-01-01"] * 7),
+        "sale_price": [300_000, 800_000, 45_000, 20_000_000, 10_000, 100_000, 100_000, np.inf, 10_000],
+        "sale_filter_less_than_10k": ["false"] * 4 + [" TRUE "] + ["false"] * 4,
+        "doc_no": range(9),
+        "num_parcels_sale": 1,
+        "is_multisale": False,
+        "sale_filter_same_sale_within_365": False,
+        "sale_filter_deed_type": False,
+        "is_mydec_date": False,
+        "mydec_deed_type": "Warranty Deed",
+        "sale_type": "LAND AND BUILDING",
+    })
+    monkeypatch.setattr(pd, "read_parquet", lambda _: frame.copy())
+    cleaned, _ = build_dataset.load_and_clean_sales()
+    kept = cleaned.set_index("doc_no").sort_index()
+    assert list(kept.index) == [0, 1, 2, 3, 8]
+    assert kept.loc[0, "pin"] == "00000000000001"
+    assert kept.flag_extreme_low.tolist() == [True, False, True, False, True]
+    assert kept.flag_extreme_high.tolist() == [False, True, False, True, False]
+
+
+def test_invalid_room_relationship_is_imputed_without_dropping_the_sale():
+    data = {field: [lo, lo, lo] for field, (lo, _) in engineer.BOUNDS.items()}
+    data.update(char_beds=[5., 3., 4.], char_rooms=[4., 6., np.nan], char_yrblt=2000,
+                sale_year=2024, lat=42., lon=-88.)
+    frame = pd.DataFrame(data)
+
+    report = engineer.clean_values(frame)
+
+    assert report["bedrooms_exceed_total_rooms"] == 1
+    assert frame.loc[0, ["char_beds", "char_rooms"]].isna().all()
+    assert frame.loc[1, ["char_beds", "char_rooms"]].tolist() == [3., 6.]
+    assert frame.loc[2, "char_beds"] == 4.
+
+
 def test_location_flags_preserve_unknowns():
     zoning = ["tax_tif_district_num", "tax_special_service_area_num",
               "econ_qualified_opportunity_zone_num", "econ_enterprise_zone_num",
@@ -281,3 +319,27 @@ def test_portable_load_matches_joblib_for_xgboost(tmp_path):
     joblib.dump({"pipeline": model}, path)
     restored = portable.load(path)["pipeline"]
     np.testing.assert_allclose(restored.predict(x), model.predict(x), rtol=1e-6)
+
+
+def test_iqr_area_caps_learn_from_fit_and_update_dependent_features():
+    from research_notes.preprocessing_study import cap_areas
+
+    fields = dict(sale_year=2022, char_yrblt=1975, char_fbath=2, char_hbath=1,
+                  char_rooms=5, char_beds=3)
+    fit = pd.DataFrame({
+        **fields, "class": "203", "char_bldg_sf": [1000., 1000., 1200., 1200.],
+        "char_land_sf": [2000., 2200., 2400., 2600.],
+    })
+    hold = pd.DataFrame({
+        **fields, "class": "203", "char_bldg_sf": [9000., 600., np.nan],
+        "char_land_sf": [9000., 2000., np.nan], "sale_price": [600_000, 200_000, 150_000],
+    })
+    outcomes = cap_areas(fit, hold)
+
+    assert outcomes == {"building_sf_upper": 1500., "land_sf_upper": 2900.,
+                        "fit_rows_capped": 0, "validation_rows_capped": 2}
+    assert hold["char_bldg_sf"].iloc[:2].tolist() == [1500., 700.]
+    assert hold["char_land_sf"].iloc[:2].tolist() == [2900., 2000.]
+    assert hold["sqft_per_room"].iloc[:2].tolist() == [300., 140.]
+    assert np.isnan(hold["log_bldg_sf"].iloc[2])
+    assert hold["sale_price"].tolist() == [600_000, 200_000, 150_000]

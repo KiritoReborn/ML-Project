@@ -10,6 +10,8 @@ from sklearn.preprocessing import StandardScaler
 
 from src.models.data import CORE
 
+RIDGE_ALPHAS = (1, 10, 100)
+
 
 class MedianBaseline(BaseEstimator, RegressorMixin):
     """Predicts the training-period median log price for every property."""

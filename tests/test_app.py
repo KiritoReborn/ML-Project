@@ -10,7 +10,7 @@ from streamlit.testing.v1 import AppTest
 
 from src import config
 from src.inference import predict
-from src.models import hybrid
+from src.models import form_adjustment, hybrid
 from src.models.hybrid_history import MarketHistory
 
 interval_for = predict.interval_for
@@ -156,7 +156,10 @@ def test_compact_valuation_uses_its_own_range_coverage_and_flags(monkeypatch, ap
     app = run_app()
     assert not app.exception
     assert view(app, 0).metric[0].value == "$300,000"
-    assert any("Benchmark artifacts missing" in info.value for info in view(app, 1).info)
+    comparison = view(app, 1)
+    assert any("saved test results" in caption.value for caption in comparison.caption)
+    assert set(comparison.dataframe[0].value["model"]) == {"DecisionTree", "CompactLightGBM"}
+    assert len(comparison.get("plotly_chart")) == 1
 
 
 def test_comparable_table_keeps_sales_without_map_coordinates(monkeypatch, app_artifacts):
@@ -343,8 +346,16 @@ def test_real_hybrid_matches_direct_valuation_in_detailed_and_sparse_modes():
         low, high = predict.interval_for(np.log(expected), interval=band)
         assert not app.exception and not view(app, 0).error
         assert view(app, 0).dataframe[0].value.index.tolist() == sum(model["groups"], [])
-        assert [m.value for m in view(app, 0).metric] == [
+        expected_metrics = [
             f"${expected:,.0f}", f"${low:,.0f} – ${high:,.0f}", f"{measured:.1%}",
         ]
+        form = folder / "form"
+        if not sparse and (form / "manifest.json").is_file():
+            artifact, form_band, _ = form_adjustment.load(form, manifest["id"])
+            inputs = hybrid.prepare_valuation(model, history, row)
+            adjusted = form_adjustment.estimate(artifact, inputs, expected)[0]
+            lo, hi = predict.interval_for(np.log(adjusted), interval=form_band)
+            expected_metrics += [f"${adjusted:,.0f}", f"${lo:,.0f} - ${hi:,.0f}"]
+        assert [m.value for m in view(app, 0).metric] == expected_metrics
         print(f"Hybrid {'sparse' if sparse else 'detailed'} estimate ${expected:,.0f}, "
               f"range ${low:,.0f} to ${high:,.0f}, measured coverage {measured:.1%}")

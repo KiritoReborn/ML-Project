@@ -52,9 +52,10 @@ model parameters. It does not limit the historical transactions a valuer could l
   The earlier benchmark and compact models use the frozen June 2023 history described above, and
   their offline scores describe that fixed-history setting. The comparable-sales display can show
   records the model's history excludes.
-- **Spatial validation (model #7).** Grouped township folds mix development years. The full
-  feature variant has access to historical prices from its held-out townships. The no-local-history
-  variant supports the cold-start comparison.
+- **Spatial validation (model #7).** Each of the five township folds rebuilds price history
+  from fitting rows and purges fitting records for parcels also found in validation. Market
+  statistics use the 90-day recording lag. The folds mix development years, so they measure
+  geographic transfer within that period. The chronological experiments measure transfer over time.
 - **Interpretation (model #8).** Permutation, PDP and ICE can vary engineered variables
   independently of their source variables. Summed single-feature permutation scores do not
   estimate joint effects. Feature selection rankings use fitting rows. SHAP explains the

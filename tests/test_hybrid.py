@@ -2,8 +2,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from src.models.hybrid import (EXCLUDED, compare_reference, feature_groups, paired_difference, prepare_valuation,
-                               selection_table)
+from src.models.form_adjustment import combine
+from src.models.hybrid import (EXCLUDED, calibration_interval, compare_reference, feature_groups,
+                               paired_difference, prepare_valuation, selection_table)
 from src.models.hybrid_history import MarketHistory
 
 
@@ -45,6 +46,24 @@ def test_paired_delta_is_clustered_by_month():
         np.array([10., 15., 20.]), np.array([5., 10., 15.]),
     )
     assert difference == {"delta_MAE": 5., "ci_low": 5., "ci_high": 5., "n": 3, "months": 2}
+
+
+def test_frozen_calibration_centers_on_frozen_predictions():
+    actual = np.linspace(150_000, 300_000, 320)
+    rolling = calibration_interval(actual, actual, "blend", "rolling")
+    frozen = calibration_interval(actual, actual * .8, "blend", "fixed_June_2023")
+
+    assert frozen["history_mode"] == "fixed_June_2023"
+    assert frozen["calibration_rows"] == len(actual)
+    np.testing.assert_allclose(frozen["pred_log_edges"], np.asarray(rolling["pred_log_edges"]) + np.log(.8))
+    np.testing.assert_allclose(frozen["res_q05"], -np.log(.8))
+    np.testing.assert_allclose(frozen["res_q95"], -np.log(.8))
+
+
+def test_form_price_gate_preserves_predictions_below_the_cutoff():
+    base = np.array([150_000., 275_000., 450_000.])
+    form = np.array([260_000., 300_000., 550_000.])
+    np.testing.assert_array_equal(combine(base, form, 275_000., .5), [150_000., 287_500., 500_000.])
 
 
 def test_inventory_excludes_all_audited_fields():

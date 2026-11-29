@@ -19,7 +19,7 @@ import streamlit as st
 
 from src.config import ARTIFACTS, FIGS, METRICS, PREDICTIONS, RUN_MANIFEST, read_manifest
 from src.inference import predict
-from src.models import hybrid
+from src.models import form_adjustment, hybrid
 from src.models.data import VAL_END
 
 st.set_page_config(page_title="Real Estate Price Prediction", layout="wide")
@@ -120,6 +120,11 @@ def load_hybrid(folder, run_id):
 
 
 @st.cache_resource(show_spinner=False)
+def load_form_adjustment(folder, base_id, run_id):
+    return form_adjustment.load(folder, base_id)
+
+
+@st.cache_resource(show_spinner=False)
 def tree_explainer(name, _model):
     import shap
     return shap.TreeExplainer(_model)
@@ -153,7 +158,7 @@ try:
     if RUN_MANIFEST.is_file():
         benchmark_run = json.loads(RUN_MANIFEST.read_text(encoding="utf-8"))
 except Exception as exc:  # optional models must not stop the served valuation
-    benchmark_error = f"Benchmark comparison unavailable. {exc}"
+    benchmark_error = f"Live benchmark estimates unavailable. {exc}"
 
 compact = None
 try:
@@ -173,6 +178,8 @@ if (hybrid_folder / "manifest.json").is_file():
         model, history, band, evaluation, sales = load_hybrid(hybrid_folder, manifest["id"])
         if band["model"] != manifest["candidate"] or len(sum(model["groups"], [])) != manifest["feature_count"]:
             raise ValueError("The selected model, feature inventory and range must come from the same run.")
+        if band.get("history_mode", manifest["history_mode"]) != manifest["history_mode"]:
+            raise ValueError("The selected prediction range uses a different market-history policy.")
         selection = evaluation.loc[evaluation.history.eq(manifest["history_mode"])
                                    & evaluation.period.isin(["test", "drift_2026"])]
         if selection.period.eq("test").sum() != 1:
@@ -216,7 +223,7 @@ else:
     coverage = read_table(compact["coverage_path"] if compact is not None else METRICS / "interval_coverage.csv")
 test_coverage = coverage.query("by == 'overall' and split == 'test'") if not coverage.empty else coverage
 flag_path = PREDICTIONS / ("compact_discrepancy_flags.parquet" if compact is not None else "discrepancy_flags.parquet")
-benchmark = read_table(METRICS / "benchmark_test.csv") if benchmark_models else pd.DataFrame()
+benchmark = read_table(METRICS / "benchmark_test.csv")
 compact_comparison = read_table(METRICS / "compact_comparison.csv") if compact is not None else pd.DataFrame()
 
 st.caption("Estimate a residential sale price in a supported neighbourhood. "
@@ -353,6 +360,22 @@ if page == "Valuation":
         if any(pd.isna(value) for value in (bldg, land, yb, rooms, beds, fb, hb)):
             st.info("Blank measurements use the fitted model's missing-value rules. "
                     "Accuracy may differ from the results measured on assessor records.")
+        form_folder = hybrid_folder / "form"
+        if (hybrid_run is not None and (form_folder / "manifest.json").is_file() and not pin and not overrides
+                and hybrid_inputs[list(form_adjustment.MEASUREMENTS)].notna().all(axis=None)):
+            try:
+                form_run = read_manifest(form_folder / "manifest.json")
+                form_model, form_band, form_test = load_form_adjustment(form_folder, hybrid_run["id"], form_run["id"])
+                value = float(form_adjustment.estimate(form_model, hybrid_inputs, main_pred["pred_usd"])[0])
+                lower, upper = predict.interval_for(np.log(value), interval=form_band)
+                with st.container(border=True):
+                    estimate, price_range = st.columns([1, 1.65])
+                    estimate.metric("Form-adjusted estimate", f"${value:,.0f}")
+                    price_range.metric("Form-adjusted 90% range", f"${lower:,.0f} - ${upper:,.0f}")
+                    st.caption(f"For complete basic inputs without a PIN. Test MAE ${form_test['MAE']:,.0f} "
+                               f"and range coverage {form_test['coverage']:.1%} on {form_test['n']:,} matched sales.")
+            except (RuntimeError, ValueError, OSError, KeyError) as exc:
+                st.info(f"Form-adjusted estimate unavailable. {exc}")
         st.subheader("Neighbourhood price history")
         nm = S["nbhd_mkt"].loc[lambda d: d.nbhd == nbhd].dropna(subset=["nbhd_med_logp_12m"]).copy()
         if hybrid_run is not None:
@@ -414,8 +437,10 @@ if page == "Model comparison":
         chart(fig, width="stretch")
         st.caption("Percentages are relative to the selected model's estimate.")
     st.subheader("Held-out test sales (2024–25)")
-    if benchmark_error:
+    if benchmark_error and benchmark.empty:
         st.info(benchmark_error)
+    elif benchmark_error:
+        st.caption("The earlier benchmark rows are saved test results. Live comparison uses the installed models.")
     if benchmark_models:
         st.caption(f"{run_caption('benchmark', benchmark_run)}. The benchmark valuation model was "
                    "selected by January–June 2023 validation MAE.")
@@ -442,7 +467,7 @@ if page == "Model comparison":
                          "top1_MedAPE": "Top 1% MedAPE", "fit_s": "Fit time", "median_ratio": "Median ratio",
                      })
     eff = METRICS / "efficiency.csv"
-    if benchmark_models and eff.exists():
+    if not benchmark.empty and eff.exists():
         e = pd.read_csv(eff)
         fig = px.scatter(e, x="fit_s", y="test_MAE", size="size_mb", text="model", log_x=True,
                          title="Benchmark accuracy vs training time (bubble size shows model size)",
@@ -659,6 +684,10 @@ if page == "Analyses":
 if page == "Methodology":
     md = ROOT / "app" / "methodology.md"
     st.markdown(md.read_text(encoding="utf-8") if md.exists() else "See docs/decisions.md")
+    report = ROOT / "reports" / "Real_Estate_Valuation_Final_Report.pdf"
+    if report.is_file():
+        st.download_button("Download final project report", report.read_bytes(),
+                           file_name=report.name, mime="application/pdf")
     st.subheader("Measured interval coverage")
     st.caption(f"{prod} · {run} · nominal {level} target")
     if hybrid_run is not None:
