@@ -1,111 +1,165 @@
 # Real Estate Price Prediction
 
-[Final project report (PDF)](reports/Real_Estate_Valuation_Final_Report.pdf) · The PDF is also available
-under **Methodology** in the Streamlit app.
+Hedonic valuation of single-family and small multi-family home sales in Cook County, Illinois
+(2015–2026), from public assessor records. The model estimates the sale price at the time of sale,
+gives a price range, and flags recorded prices that fall outside it. AIT 511 Machine Learning, Topic 7.
 
-The final predictor is an equal-weight blend of **tuned CatBoost, LightGBM and tuned XGBoost** with
-102 original inputs, fitted on 396,105 sales to June 2023. On 73,756 sales from 2024–25:
+**[Final project report (PDF)](reports/Real_Estate_Valuation_Final_Report.pdf)** ·
+[Project overview](docs/overview.md) · [Design decisions](docs/decisions.md) ·
+[Leakage audit](docs/leakage_audit.md) · [Rubric evidence](docs/topic7_rubric_review.md)
+
+<img src="reports/figures/ui_valuation.jpg" alt="Streamlit valuation page: property inputs, estimated price and price range" width="640">
+
+## Results
+
+The final model is an equal-weight blend of **tuned CatBoost, LightGBM and tuned XGBoost** with 102
+inputs, fitted on 396,105 sales to June 2023. On 73,756 sales from 2024–25:
 
 | Market history used for 2024–25 sales | MAE | Median abs. % error | Within 10% | 90% range coverage |
 |---|---:|---:|---:|---:|
-| Frozen at June 2023 (training data only, comparable with the benchmark) | $90,218 | 16.10% | 32.71% | 85.50% |
-| Updating as of each sale, 90 days late (how the app values a property) | **$80,493** | **13.42%** | **39.24%** | **89.63%** |
+| **Primary:** frozen at June 2023 (training data only) | **$90,218** | **16.10%** | **32.71%** | **85.50%** |
+| Scenario: updated as of each sale, assumed 90 days late (how the app values a property) | $80,493 | 13.42% | 39.24% | 89.63% |
 
-Both settings use earlier sales under their respective history rules. The frozen replay in the
-table reuses the saved rolling-history range. A separate frozen-history calibration on
-July-December 2023 increased its test coverage to 85.94%. The
-[final selection](reports/final_model_selection.md) checked native CatBoost and a low-price
-correction against this blend. The [initial blend study](reports/hybrid_improvement.md)
-records the transition from the LightGBM-XGBoost pair.
-[Earlier hybrid results](reports/hybrid_results.md) · [Earlier bundle retrieval](reports/hybrid_kaggle.md)
+- **Read the rolling row as optimistic.** The county publishes no availability date for a sale, and
+  recent portal load dates suggest many sales appear
+  [later than 90 days](docs/leakage_audit.md#when-sales-become-visible).
+- Earlier versions of the project had already reported on 2024–25, so it is not a fresh holdout.
+- The frozen replay reuses the rolling-history price range. A separate frozen-history calibration on
+  July–December 2023 gives 85.94% coverage.
+- On 2026 sales (to 14 September) MAE is $116,861 frozen and $92,831 rolling.
 
-Hedonic valuation of residential property sales (2015–2026) from public assessor records, with
-building characteristics, parcel location, amenity distances and lagged FRED macro series.
-Models range from neighbourhood-median and OLS baselines to Random Forest and six boosting implementations,
-evaluated on chronological splits with documented availability limits. A Streamlit app serves the
-trained models with a calibrated price range, model comparison, SHAP explanations and comparable sales.
+### Model benchmark
 
-Overview and status: [docs/overview.md](docs/overview.md) · design decisions: [docs/decisions.md](docs/decisions.md) ·
-Topic 7 evidence: [docs/topic7_rubric_review.md](docs/topic7_rubric_review.md)
+13 models share the same 137 inputs, 119,110 fitting sales and 2024–25 test sales. The final blend
+fits more sales on fewer inputs, so it is not a like-for-like row in this table.
 
-## Setup
+| Model | MAE | Median abs. % error | R² |
+|---|---:|---:|---:|
+| Hist. Gradient Boosting | $94,617 | 16.51% | 0.764 |
+| LightGBM | $94,842 | 16.57% | 0.765 |
+| XGBoost | $95,813 | 17.20% | 0.793 |
+| CatBoost | $96,418 | 17.44% | 0.796 |
+| Random Forest | $104,079 | 18.51% | 0.734 |
+| Ridge | $108,665 | 19.42% | 0.788 |
+| Neighbourhood median (baseline) | $152,993 | 25.00% | 0.526 |
+
+The report has all 13, plus PCA, price-band classification, walk-forward and held-out-township
+results. Blend choice: [final selection](reports/final_model_selection.md),
+[blend study](reports/hybrid_improvement.md).
+
+### Experiment: richer data and neural networks (v2)
+
+v2 adds two-year-old assessed values, building permits, violations and nearby sales, and blends six
+neural networks with CatBoost and LightGBM. **It is not adopted.**
+
+| Later sales | Final blend MAE | v2 MAE |
+|---|---:|---:|
+| 2024–25, frozen history (primary) | $90,218 | $90,600 (no clear difference) |
+| 2024–25, rolling scenario | $80,493 | $76,896 |
+| 2026, frozen history | $116,861 | $119,877 |
+| 2026, rolling scenario | $92,831 | $90,682 |
+
+Method, intervals and the other datasets screened: [docs/valuation_v2.md](docs/valuation_v2.md).
+
+## Quick start
+
+Tested with Python 3.13. Data and trained models are not in Git, so a fresh clone has to build them
+first (about 2 GB of downloads; a full run takes hours).
+
 ```bash
 python -m venv .venv
 # Windows: .venv\Scripts\activate    macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
+
+python -m src.pipeline --download      # download data, build features, train, evaluate, analyse
+python -m src.models.hybrid --out artifacts/hybrid-v1 --candidate Cat_LGBM_XGB_blend --threads 8   # add --gpu if available
+streamlit run app/streamlit_app.py
 ```
 
-## Running
-```bash
-python -m src.pipeline --download      # first time: download data (~2 GB, slow), then everything
-python -m src.pipeline                 # rebuild features, train, evaluate, analyses
-python -m src.pipeline --from benchmark
-python -m src.pipeline --only eda,explain
-python -m src.pipeline --list          # stage names
-python -m src.pipeline --quick         # small samples and grids: fast end-to-end check
-python -m src.pipeline --keep-going    # on a failure, skip only the stages that depend on it
-python -m src.models.hybrid --out artifacts/hybrid-v1 --candidate Cat_LGBM_XGB_blend --threads 8 [--gpu]
-streamlit run app/streamlit_app.py     # UI (needs a finished pipeline run and the hybrid bundle)
-pytest -q tests
-```
-The pipeline does not build the served blend. The `src.models.hybrid` command above refits it into
-`artifacts/hybrid-v1` from the prepared tables and `reports/metrics/hybrid_improvement/`, and the app
-serves it when that folder holds a completed manifest; otherwise it falls back to the benchmark model.
+The pipeline does not build the served blend; the `src.models.hybrid` command does. The app serves it
+when `artifacts/hybrid-v1` holds a completed manifest, and otherwise falls back to the benchmark model.
 XGBoost models trained on a GPU are rebuilt for the CPU when they load.
 
-To train the optional [form-adjusted estimate](docs/topic7_rubric_review.md#validated-form-adjustment),
-run `python -m research_notes.form_adjustment_study` with a verified three-model bundle and feature
-store. Streamlit shows the extra estimate and its own range for complete basic forms without a PIN
-or additional property overrides.
+## The app
 
-Data are not in Git. Every downloaded file is logged with its URL, query, row count and SHA-256 in
-`data/manifests/sources.csv`.
-The app validates the completed benchmark, interval and feature-store manifests against their
-input and output files. Keep the generated data and outputs together. After rebuilding the
-features, rerun the stages from `benchmark` before reopening the app.
+| Page | What it shows |
+|---|---|
+| Valuation | Estimate and range for a property chosen by township, neighbourhood, class, date and building details |
+| Model comparison | Test metrics for every model, with the frozen and rolling results of the served blend |
+| Explanation | SHAP contributions behind the current estimate |
+| Comparable sales | Nearby earlier sales on a map |
+| Price gaps | Recorded prices above or below the model range; leads to investigate, not proof of mispricing |
+| Analyses | Figures and tables from the analysis stages, including v2 |
+| Methodology | Method text and the report PDF |
 
-For the prepared-data GPU run, build the private code dataset and kernel locally with the [Kaggle runner](kaggle/README.md). Its run status records resumable stage checkpoints.
+## More commands
+
+```bash
+python -m src.pipeline                      # rebuild from downloaded data
+python -m src.pipeline --from benchmark
+python -m src.pipeline --only eda,explain
+python -m src.pipeline --list               # stage names
+python -m src.pipeline --quick              # small samples and grids: fast end-to-end check
+python -m src.pipeline --keep-going         # on a failure, skip only the stages that depend on it
+python -m src.analysis.final_report         # rebuild the report PDF (needs Edge or Chrome)
+pytest -q                                   # tests
+```
+
+- After rebuilding features, rerun the stages from `benchmark` before reopening the app. The app checks
+  manifests of the benchmark, interval and feature store against their files, so keep them together.
+- Every download is logged with URL, query, row count and SHA-256 in `data/manifests/sources.csv`.
+- The optional [form-adjusted estimate](docs/topic7_rubric_review.md#validated-form-adjustment) is
+  trained with `python -m research_notes.form_adjustment_study` once the blend and feature store exist.
+- GPU runs on Kaggle: [kaggle/README.md](kaggle/README.md). v2 steps:
+  [docs/valuation_v2.md](docs/valuation_v2.md).
 
 ## Data
 
+Cook County Assessor open data (sales, building characteristics, parcel locations, amenity
+distances). Single-family and small multi-family classes; condominiums are excluded. The benchmark
+also uses lagged FRED macro series; the served blend uses no FRED or ACS series
+([why](docs/decisions.md#why-the-served-inputs-differ-from-the-benchmark)).
+
+The reported models use an archived 505,335-sale table. A cleaned rebuild with 504,953 sales is
+verified and kept for a future refit. Sources, caveats and reuse terms (several third-party layers are
+**not verified**): [docs/data_sources.md](docs/data_sources.md).
 [Outlier preprocessing audit](reports/outlier_preprocessing.md)
 
-The reported benchmark and served models use the archived 505,335-sale model table. The
-validated rebuild contains 504,953 sales and is staged separately for a future refit.
-
-Residential sales from the Cook County Assessor (Illinois) open-data portal, joined with the
-assessor's building characteristics, parcel locations and amenity distances, plus lagged FRED
-macro series. Single-family and small multi-family homes, 2015–2026. Sources and caveats:
-[docs/data_sources.md](docs/data_sources.md).
-
-## Splits
-| Split | Sales | Use |
+| Split | Sales dated | Use |
 |---|---|---|
-| train | 2015–2022 (up to 100,000 stratified rows) | fit tuning candidates and final models |
-| val | January–June 2023 | tune and select models, then add these rows to the final fit |
-| cal | July–December 2023 | calibrate the interval on predictions from the saved final fit |
+| train | 2015–2022 | fit tuning candidates and final models (benchmark samples up to 100,000 rows) |
+| val | January–June 2023 | tune and select, then added to the final fit |
+| cal | July–December 2023 | calibrate the price range |
 | test | 2024–2025 | final reporting |
 | drift | 2026 (partial) | drift check |
 
-2014 sales supply market-history warm-up. Development walk-forward scoring ends in 2022.
+2014 sales only warm up the market history. Walk-forward scoring during development ends in 2022.
+
+## Limitations
+
+- Interior condition, renovation quality and listing information are not observed. The cheapest and
+  most expensive homes are valued poorly.
+- This is a retrospective backtest: when each record became publicly available cannot be verified.
+- Price ranges under-cover as the market moves; refit and recalibrate before any real use.
+- Unseen townships are much harder than known neighbourhoods.
 
 ## Repository layout
+
 ```
-configs/config.yaml        dataset IDs, property classes, split years, seed
+configs/config.yaml   dataset IDs, property classes, split years, seed
 src/
-  config.py                paths and settings used by every module
-  pipeline.py              end-to-end runner
-  data/                    download (Socrata, FRED, ACS), cleaning and as-of joins
-  features/                feature engineering, feature registry, data dictionary
-  models/                  splits & loading, preprocessing, baselines, model zoo, benchmark
-  evaluation/              metrics, price-band classification, walk-forward & spatial CV
-  analysis/                EDA, ablation, error analysis, explainability,
-                           intervals & over/under-valuation flags, benchmark figures
-  inference/               feature store and prediction helpers for the app
-app/                       Streamlit UI and its methodology text
-tests/                     leakage and component tests
-docs/                      overview, decisions, data sources, leakage audit, data dictionary
-reports/                   generated results: metrics/*.csv, figures/*.png, summaries
-data/                      raw / interim / processed data (git-ignored except manifests)
-artifacts/                 trained models, feature store, predictions (git-ignored)
+  pipeline.py         end-to-end runner
+  data/               downloads, cleaning, as-of joins
+  features/           feature engineering, registry, data dictionary
+  models/             splits, preprocessing, baselines, benchmark, served blend, v2
+  evaluation/         metrics, classification, walk-forward and spatial CV
+  analysis/           EDA, ablation, errors, explainability, ranges and flags, report builder
+  inference/          feature store and prediction helpers for the app
+app/                  Streamlit UI and methodology text
+tests/                leakage and component tests
+docs/                 overview, decisions, data sources, leakage audit, v2
+reports/              report PDF, metrics/*.csv, figures/, study notes
+kaggle/               private Kaggle runners
+research_notes/       one-off studies
+data/, artifacts/     data and trained models (git-ignored except manifests)
 ```

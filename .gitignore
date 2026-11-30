@@ -20,3 +20,8 @@ artifacts/hybrid-v1/
 artifacts/feature_store/
 *.joblib
 *.parquet
+
+# v2 experiment outputs (regenerable)
+artifacts/v2-*/
+artifacts/valuation-v2/
+data/processed/v2/
