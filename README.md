@@ -30,7 +30,7 @@ inputs, fitted on 396,105 sales to June 2023. On 73,756 sales from 2024–25:
   per-sale output is not committed).
 - On 2026 sales (to 14 September) MAE is $116,861 frozen and $92,831 rolling.
 
-For the viva, Section 8 of the PDF compares both history policies on the same sales.
+For the viva, Section 6 of the PDF (error analysis) compares both history policies on the same sales.
 Among the 3,700 sales in the cheapest 5%, median absolute percentage error is **72.26% frozen**
 and **85.77% rolling**. Rolling history improves overall accuracy but raises error in this segment.
 Small recorded prices amplify percentage errors. A flagged sale warrants review of the deed and
@@ -113,7 +113,7 @@ python -m src.pipeline --list               # stage names
 python -m src.pipeline --quick              # small samples and grids: fast end-to-end check
 python -m src.pipeline --keep-going         # on a failure, skip only the stages that depend on it
 python -m src.analysis.final_report         # rebuild the report PDF (needs Edge or Chrome)
-python -m src.analysis.served_segments      # verify and regenerate Section 8 inputs from the archived bundle and data
+python -m src.analysis.served_segments      # verify and regenerate the report's error-analysis (Section 6) inputs from the archived bundle and data
 pytest -q                                   # tests
 ```
 

@@ -1,6 +1,6 @@
 # Topic 7 rubric review
 
-Section 8 of the final report combines the archived benchmark columns with
+Section 6 of the final report (error analysis) combines the archived benchmark columns with
 [final-model segment results](../reports/metrics/served_segment_errors.csv). Both final-model columns
 use the same 73,756 sale IDs. The older `Blend_rolling` series in the archived analysis figures and
 tables belongs to an earlier fit.
