@@ -36,8 +36,10 @@ property condition. [Verified segment results](reports/metrics/served_segment_er
 
 ### Model benchmark
 
-13 models share the same 137 inputs, 119,110 fitting sales and 2024–25 test sales. The final blend
-fits more sales on fewer inputs, so it is not a like-for-like row in this table.
+All 13 models use the same 119,110 fitting sales and 73,756 test sales from 2024–25. The full
+feature set has 137 inputs; the county-median, neighbourhood-median and core-OLS baselines use fewer
+by design. The final blend fits more sales on fewer inputs, so it is not a like-for-like row in this
+table.
 
 | Model | MAE | Median abs. % error | R² |
 |---|---:|---:|---:|
@@ -83,7 +85,8 @@ streamlit run app/streamlit_app.py
 ```
 
 The pipeline does not build the served blend; the `src.models.hybrid` command does. The app serves it
-when `artifacts/hybrid-v1` holds a completed manifest, and otherwise falls back to the benchmark model.
+when `artifacts/hybrid-v1` holds a completed manifest. Otherwise it falls back to the compact model
+(`python -m src.models.compact`) and then to the benchmark model.
 XGBoost models trained on a GPU are rebuilt for the CPU when they load.
 
 ## The app
