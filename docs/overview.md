@@ -61,7 +61,7 @@ Design choices and their reasons: `docs/decisions.md`. Leakage controls: `docs/l
 | App with trained models | ☑ |
 | Full hybrid comparison and Streamlit serving check | ☑ |
 | Results summary (`reports/results_digest.md`) | ☑ |
-| Report and slides (kept outside the repository) | ☑ |
+| Final report ([PDF](../reports/Real_Estate_Valuation_Final_Report.pdf)); slides kept outside the repository | ☑ |
 
 ## Open questions
 - The prepared snapshot contains no optional ACS tract features. Its neighbourhood inputs come from assessor geography, proximity and prior sales. Adding ACS would require matching the tract geography and verifying the release date for each vintage.

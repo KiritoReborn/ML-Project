@@ -8,7 +8,7 @@ catboost_info/
 .env
 .claude/settings.local.json
 
-# datasets (~2 GB, rebuilt with scripts/run_all.ps1)
+# datasets (~2 GB, rebuilt with python -m src.pipeline --download)
 data/raw/
 data/interim/
 data/processed/*.parquet
