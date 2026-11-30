@@ -184,7 +184,7 @@ The validation-selected LightGBM took 66.18 s to fit and 89.30 ms per 1,000 test
 
 ## High-value sales and segment errors
 
-On the high-value actual-versus-predicted plot, points below the diagonal have underpredicted prices. A median predicted/actual ratio below one indicates the same direction for a typical sale in this segment. Conditioning on high observed prices can itself produce apparent underprediction.
+On the high-value actual-versus-predicted plot, points below the diagonal have underpredicted prices. A median predicted/actual ratio below one indicates the same direction for a typical sale in this segment. Conditioning on high observed prices can itself produce apparent underprediction. The `Blend_rolling` row comes from an earlier fit of the blend; final-model segment results are in `reports/metrics/served_segment_errors.csv`.
 
 | model                |   n |   median_ratio |   within_10pct |
 |:---------------------|----:|---------------:|---------------:|

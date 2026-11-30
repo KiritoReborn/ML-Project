@@ -180,7 +180,9 @@ def main() -> None:
            "On the high-value actual-versus-predicted plot, points below the diagonal have "
            "underpredicted prices. A median predicted/actual ratio below one indicates the same "
            "direction for a typical sale in this segment. Conditioning on high observed prices "
-           "can itself produce apparent underprediction.\n",
+           "can itself produce apparent underprediction. The `Blend_rolling` row comes from an "
+           "earlier fit of the blend; final-model segment results are in "
+           "`reports/metrics/served_segment_errors.csv`.\n",
            tail[["model", "n", "median_ratio", "within_10pct"]].to_markdown(index=False, floatfmt=".3f"), ""]
     for model in ["Median", run["production"]]:
         r = tail[tail.model == model].iloc[0]

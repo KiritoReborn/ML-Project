@@ -724,6 +724,21 @@ if page == "Analyses":
     if (compact is not None or hybrid_run is not None) and sel in {"Intervals & flags", "Benchmark", "Explainability"}:
         st.caption("Figures without v2 in the name come from the earlier benchmark. See Price gaps and Methodology "
                    "for the serving run.")
+    if sel == "Error analysis":
+        st.caption("Figures without v2 in the name come from the archived benchmark. Their Blend_rolling series is "
+                   "an earlier fit of the blend. The table below gives the final served blend on the same 2024–25 "
+                   "test sales.")
+        served = read_table(METRICS / "served_segment_errors.csv")
+        if not served.empty:
+            segments = served.loc[served.by.eq("price_segment")].pivot(index=["segment", "n"], columns="history",
+                                                                     values="MedAPE").reset_index()
+            st.dataframe(segments, hide_index=True, width="stretch",
+                         column_config={"segment": "Price segment",
+                                        "n": st.column_config.NumberColumn("Sales", format="localized"),
+                                        "frozen": st.column_config.NumberColumn("MdAPE, frozen history",
+                                                                                format="percent"),
+                                        "rolling": st.column_config.NumberColumn("MdAPE, rolling history",
+                                                                                 format="percent")})
     for fp in figures:
         st.image(str(fp), caption=fp.stem.split("_", 1)[-1].replace("_", " "), width="stretch")
 
