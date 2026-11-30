@@ -4,7 +4,7 @@ Hedonic valuation of single-family and small multi-family home sales in Cook Cou
 (2015–2026), from public assessor records. The model estimates the sale price at the time of sale,
 gives a price range, and flags recorded prices that fall outside it. AIT 511 Machine Learning, Topic 7.
 
-**[Final project report (PDF)](reports/Real_Estate_Valuation_Final_Report.pdf)** ·
+**[Final project report (PDF)](reports/7_Ralphh.pdf)** ·
 [Project overview](docs/overview.md) · [Design decisions](docs/decisions.md) ·
 [Leakage audit](docs/leakage_audit.md) · [Rubric evidence](docs/topic7_rubric_review.md)
 

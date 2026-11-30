@@ -1,4 +1,4 @@
-"""Build reports/Real_Estate_Valuation_Final_Report.pdf from the committed tables and figures.
+"""Build reports/7_Ralphh.pdf from the committed tables and figures.
 
     python -m src.analysis.final_report [--browser PATH]
 
@@ -15,7 +15,10 @@ import pandas as pd
 
 from src.config import FIGS, METRICS, REPORTS
 
-OUT = REPORTS / "Real_Estate_Valuation_Final_Report.pdf"
+OUT = REPORTS / "7_Ralphh.pdf"  # submission format: <Problem ID>_<Team Name>.pdf
+REPO = "https://github.com/KiritoReborn/ML-Project"
+TEAM = [["Puchakayala Jaya Raghunandhan Reddy", "BT2024029"], ["Polareddy Harshavardhan Reddy", "BT2024064"],
+        ["Potturu Pranav Sai", "BT2024099"], ["Bandi Haneesh Reddy", "BT2024126"]]
 NAMES = {"Median": "County median", "NbhdMedian": "Neighbourhood median", "OLS_core": "OLS (core features)",
          "DecisionTree": "Decision Tree", "RandomForest": "Random Forest", "GradientBoosting": "Gradient Boosting",
          "HistGradientBoosting": "Hist. Gradient Boosting", "Blend_rolling": "Final blend*",
@@ -43,7 +46,7 @@ img { max-width: 100%; max-height: 72mm; } img.tall { max-height: 110mm; }
 .row > figure, .row > .side { flex: 1; min-width: 0; } .row img { max-height: 62mm; }
 .keep { break-inside: avoid; } .row.ui img { max-height: 100mm; }
 figcaption, .note { font-size: 8.5pt; color: #555; }
-.cover { margin-bottom: 4mm; } .tag { color: #2a78d6; font-size: 9pt; letter-spacing: .08em; }
+.cover { margin-bottom: 4mm; } a { color: #2a78d6; text-decoration: none; } .tag { color: #2a78d6; font-size: 9pt; letter-spacing: .08em; }
 .key { background: #f1f5fb; border-left: 3px solid #2a78d6; padding: 2.5mm 3mm; margin: 3mm 0 4mm; }
 """
 
@@ -97,7 +100,9 @@ def build():
     # 1. summary
     add("<div class=cover><div class=tag>FINAL PROJECT REPORT · NOVEMBER 2026</div>"
         "<h1>Predicting residential sale prices</h1>"
-        "<div>Cook County, Illinois · AIT 511 Machine Learning · Topic 7</div></div>")
+        "<div>PID 7: Real Estate Price Prediction · Cook County, Illinois · AIT 511 Machine Learning</div>"
+        f"<div>Team Ralphh · Code: <a href='{REPO}'>{REPO}</a></div></div>")
+    add(table(["Team member", "Roll number"], TEAM, text=True))
     add("<h2>1. Summary</h2><p>We estimate the nominal USD sale price of a single-family or small multi-family home "
         "at the time of sale, and flag recorded prices that fall outside the model's price range. The final model "
         "averages the dollar estimates of tuned CatBoost, LightGBM and tuned XGBoost on 102 inputs, fitted on "
@@ -348,10 +353,20 @@ def build():
          "python -m src.analysis.final_report"],
         ["Evidence", "reports/metrics, reports/figures, docs/leakage_audit.md, docs/data_sources.md, "
          "docs/valuation_v2.md"],
-        ["Code", "https://github.com/KiritoReborn/ML-Project"]], text=True))
-    add("<p class=note>Sources: Cook County Open Data datasets wvhk-k5uv, x54s-btds, nj4t-kc8j, ydue-e5u3, uzyt-m557 "
-        "and 6yjf-dfxs; City of Chicago datasets ydr8-5enu and 22u3-xenr; FRED, Federal Reserve Bank of St. Louis; "
-        "© OpenStreetMap contributors; AIT 511 lecture material, IIIT Bangalore.</p>")
+        ["Code", REPO]], text=True))
+    link = lambda url, text: f"<a href='{url}'>{html.escape(text)}</a>"
+    cook = ", ".join(link(f"https://datacatalog.cookcountyil.gov/d/{i}", f"{name} ({i})") for i, name in [
+        ("wvhk-k5uv", "parcel sales"), ("x54s-btds", "residential characteristics"),
+        ("nj4t-kc8j", "parcel universe"), ("ydue-e5u3", "parcel proximity"), ("uzyt-m557", "assessed values"),
+        ("6yjf-dfxs", "permits")])
+    chicago = ", ".join(link(f"https://data.cityofchicago.org/d/{i}", f"{name} ({i})") for i, name in [
+        ("ydr8-5enu", "building permits"), ("22u3-xenr", "building violations")])
+    fred = ", ".join(link(f"https://fred.stlouisfed.org/series/{s}", s) for s in [
+        "MORTGAGE30US", "CHXRSA", "ATNHPIUS16984Q", "ILCOOK1URN", "FEDFUNDS"])
+    add(f"<p class=note><b>Links.</b> Code: {link(REPO, REPO)}. Cook County Open Data: {cook}. City of Chicago: "
+        f"{chicago}. FRED (Federal Reserve Bank of St. Louis): {fred}. "
+        f"{link('https://www.openstreetmap.org/copyright', '© OpenStreetMap contributors')}. AIT 511 lecture "
+        "material, IIIT Bangalore.</p>")
     return f"<!doctype html><meta charset=utf-8><style>{CSS}</style><body>{''.join(part)}"
 
 

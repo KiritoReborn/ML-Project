@@ -6,7 +6,7 @@ use the same 73,756 sale IDs. The older `Blend_rolling` series in the archived a
 tables belongs to an earlier fit.
 
 The table follows the eight-page faculty brief. It covers the archived benchmark and the subsequent valuation, cleaning and validation updates. The written submission is the
-[final report](../reports/Real_Estate_Valuation_Final_Report.pdf), built by
+[final report](../reports/7_Ralphh.pdf), built by
 [final_report.py](../src/analysis/final_report.py).
 
 | PDF | Requirement | Implementation and evidence | Assessment |

@@ -745,7 +745,7 @@ if page == "Analyses":
 if page == "Methodology":
     md = ROOT / "app" / "methodology.md"
     st.markdown(md.read_text(encoding="utf-8") if md.exists() else "See docs/decisions.md")
-    report = ROOT / "reports" / "Real_Estate_Valuation_Final_Report.pdf"
+    report = ROOT / "reports" / "7_Ralphh.pdf"
     if report.is_file():
         st.download_button("Download final project report", report.read_bytes(),
                            file_name=report.name, mime="application/pdf")

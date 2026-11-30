@@ -11,7 +11,7 @@ and E and uses the final fitted bundle for both history columns in Section 8. Th
 - The app's rolling result ($80,493) is a scenario that assumes a 90-day delay. Say so in the viva.
 - The new v2 model is an experiment. It does not beat the blend on the primary measure.
 - All 90 tests pass. The app runs; the new v2 table, parcel lookup and figures display.
-- The [final report PDF](Real_Estate_Valuation_Final_Report.pdf) was rebuilt later that day with the
+- The [final report PDF](7_Ralphh.pdf) was rebuilt later that day with the
   v2 experiment and the publication-delay finding.
 
 ## v2 result
