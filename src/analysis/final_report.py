@@ -149,8 +149,8 @@ def build():
         "$112,000 to $1,328,500.</li>"
         "<li><b>Cleaning:</b> sales under $10,000, non-warranty deeds, multi-parcel and land-only sales and duplicate "
         "recordings are removed. Extreme and distressed sales are flagged and kept.</li>"
-        "<li><b>Repeat sales:</b> 28.7% of test sales are parcels also sold in training. Time ordering means only "
-        "earlier sales feed the previous-price feature.</li>"
+        "<li><b>Repeat sales:</b> a parcel can sell more than once. Only eligible earlier sales feed its "
+        "previous-price feature. Section 8 reports errors separately for parcels seen and unseen during fitting.</li>"
         "<li><b>Outliers:</b> 1.5-IQR caps on building and land area were tested and rejected; they raised MAE on "
         "both development folds ($76,055 to $76,327 and $76,973 to $77,232).</li>"
         "<li><b>Multicollinearity:</b> bathroom measures have VIF above 15. Ridge shrinks across substitutes; trees "
@@ -231,7 +231,8 @@ def build():
     # 6. analysis B
     add("<h2>6. Analysis B: data and prediction visualisation</h2>")
     add(figure("eda_price_vs_distance.png", "Price against distance from downtown."))
-    add(figure("B_high_value_actual_vs_pred.png", "Predicted against recorded price, including the top 5%.", True))
+    add(figure("B_high_value_actual_vs_pred.png", "Highest-priced 5% of test sales in the archived model comparison. "
+               "The Blend_rolling panel uses an earlier fit. Section 8 evaluates the served model.", True))
     add("<p>Points below the diagonal at the top end are under-predicted luxury homes: sparse comparable sales and "
         "unrecorded finishes limit what the inputs can explain. Prices cluster strongly by township and fall unevenly "
         "with distance from downtown, with the expensive northern suburbs breaking a simple distance pattern.</p>")
@@ -254,13 +255,19 @@ def build():
 
     # 8. analysis E
     seg = read("E_segment_medape.csv")
-    cols = ["NbhdMedian", "Ridge", "RandomForest", "HistGradientBoosting", "LightGBM", "Blend_rolling"]
+    cols = ["NbhdMedian", "Ridge", "RandomForest", "HistGradientBoosting", "LightGBM"]
+    current = read("served_segment_errors.csv")
 
     def segment_table(by, title):
-        rows = seg[seg.by == by].dropna(subset=["segment"])
-        rows = rows[rows.n >= 100]
-        return table([title] + [label(c) for c in cols] + ["Sales"],
-                     [[str(r["segment"]).replace(".0", "")] + [pct(r[c], 1) for c in cols] + [f"{int(r['n']):,}"]
+        rows = seg.loc[seg.by.eq(by) & seg.n.ge(100)].dropna(subset=["segment"]).copy()
+        blend = current.loc[current.by.eq(by)].pivot(index=["segment", "n"], columns="history", values="MedAPE")
+        if by == "sale_year":
+            rows["segment"] = rows.segment.astype(float).astype(int).astype(str)
+        rows = rows.join(blend, on=["segment", "n"], validate="one_to_one")
+        if rows[["frozen", "rolling"]].isna().any().any():
+            raise ValueError(f"Unmatched benchmark and served cohorts for {by}")
+        return table([title] + [label(c) for c in cols] + ["Blend frozen", "Blend rolling", "Sales"],
+                     [[str(r["segment"])] + [pct(r[c], 1) for c in cols + ["frozen", "rolling"]] + [f"{int(r['n']):,}"]
                       for _, r in rows.iterrows()])
 
     add("<h2>8. Analysis E: error analysis</h2><p>MdAPE on 2024–25 test sales by segment.</p>")
@@ -268,16 +275,19 @@ def build():
                       ("property_type", "Property type"), ("age_band", "Building age (years)"),
                       ("sale_year", "Sale year")]:
         add(segment_table(by, title))
-    add("<p class=note>*The blend column uses rolling history and comes from the earlier fit of the same blend "
-        "($80,357 MAE; the served bundle scores $80,493). It fits more sales than the benchmark models.</p>")
-    add(figure("E_medape_by_price_decile.png", "Error by price decile.", True))
+    add("<p class=note>Both blend columns use the final fitted model and the same test sales as the benchmark. "
+        "Frozen history stops at the fitting cutoff. Rolling history assumes a 90-day publication delay. "
+        "The blend used more fitting rows than the benchmark.</p>")
     add(figure("E_township_error_map.png", "Where errors concentrate."))
-    add("<p>The cheapest 5% are the failure case: recorded prices are small compared with the estimate, so percentage "
-        "errors are large and almost all are over-valued (served blend: 85.77% MdAPE, 94.43% over-predicted). "
-        "Distressed sales, old buildings and multi-family homes are also harder. Condition, renovation and sale terms "
-        "are not observed. In the top 1% the served blend's mean error is $727,052.</p>")
+    low = current.query("by == 'price_segment' and segment == 'bottom 5%'").set_index("history")
+    add(f"<p>The cheapest 5% have {pct(low.loc['frozen', 'MedAPE'])} median absolute percentage error with frozen "
+        f"history and {pct(low.loc['rolling', 'MedAPE'])} with rolling history. The rolling estimate exceeds the "
+        f"recorded price in {pct(low.loc['rolling', 'overpredicted'])} of these sales. A small recorded price "
+        "magnifies percentage error. Deed terms and interior condition may explain some gaps. "
+        f"For the most expensive 1%, rolling mean absolute dollar error is {money(rolling.top1_MAE)}.</p>")
+    pins = current.query("by == 'seen_pin' and history == 'rolling'")
     add(table(["Parcel appears in the fitting rows", "Test sales", "Rolling MAE", "MdAPE"],
-              [["No", "51,213", "$81,253", "14.90%"], ["Yes", "22,543", "$78,768", "10.69%"]]))
+              [["Yes" if r.segment == "True" else "No", f"{r.n:,}", money(r.MAE), pct(r.MedAPE)] for r in pins.itertuples()]))
 
     # 9. supporting analyses
     add("<h2>9. Supporting analyses: ablation and explainability</h2>")
@@ -318,7 +328,8 @@ def build():
         f"{weighted('within_180d'):.0%} within 180 days. Reloaded rows get new stamps, so true publication can be "
         "earlier, but 90 days is not verified. The frozen result is therefore primary.</p>")
     add("<h3>Price range and price gaps</h3><p>The nominal 90% range uses July–December 2023 log residuals by "
-        "predicted-price bucket. It under-covers later, especially with frozen history. In the rolling replay 7,651 "
+        "predicted-price bucket. The reported frozen replay uses the rolling-calibrated range. Calibrating "
+        "separately under frozen history gave 85.94% test coverage against the nominal 90%. In the rolling replay 7,651 "
         "test sales (10.4%) fall outside it; these are leads for investigation (deed terms, condition, data errors), "
         "not proof of mispricing.</p>")
     add(figure("P_interval_and_flags.png", "Benchmark range and flagged sales."))
@@ -382,6 +393,7 @@ def build():
         ["Pipeline", "python -m src.pipeline --download"],
         ["Final blend", "python -m src.models.hybrid --out artifacts/hybrid-v1 --candidate Cat_LGBM_XGB_blend"],
         ["App", "streamlit run app/streamlit_app.py"], ["Tests", "pytest -q"],
+        ["Final-model segment replay", "python -m src.analysis.served_segments"],
         ["This report", "python -m src.analysis.final_report"],
         ["Tables and figures", "reports/metrics, reports/figures"],
         ["Leakage and sources", "docs/leakage_audit.md, docs/data_sources.md"],

@@ -1,5 +1,10 @@
 # Topic 7 rubric review
 
+Section 8 of the final report combines the archived benchmark columns with
+[final-model segment results](../reports/metrics/served_segment_errors.csv). Both final-model columns
+use the same 73,756 sale IDs. The older `Blend_rolling` series in the archived analysis figures and
+tables belongs to an earlier fit.
+
 The table follows the eight-page faculty brief. It covers the archived benchmark and the subsequent valuation, cleaning and validation updates. The written submission is the
 [final report](../reports/Real_Estate_Valuation_Final_Report.pdf), built by
 [final_report.py](../src/analysis/final_report.py).
