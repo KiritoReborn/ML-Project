@@ -17,7 +17,7 @@ assumptions and limitations are documented in [the leakage audit](leakage_audit.
 - Property characteristics: assessor tax-year record from the sale year or earlier.
 - Neighbourhood market statistics: computed from **strictly earlier** sales (sale date < current
   sale date), never including the property's own sale.
-- Macro series: series-specific observation lags applied to the latest available revisions.
+- Macro series (benchmark only): series-specific observation lags applied to the latest available revisions.
 - ACS 5-year census (optional): vintage = sale year − 2.
 
 ## Target transformation
@@ -35,7 +35,8 @@ validation shows how performance decays in later periods. Deflating by HPI is di
 - Train: sales 2015-01-01 → 2022-12-31
 - Validation (tuning, imputation comparison, model selection): January–June 2023
 - Interval calibration: July–December 2023, using the saved final fit
-- Test (touched once, final reporting): 2024–2025
+- Test: 2024–2025. Not used for tuning or selection inside a run, but earlier project versions had
+  already reported on it, so it is not a fresh holdout
 - Drift check: 2026 partial year
 - Development walk-forward: train through Y−1 and score on Y, for Y = 2018…2022 (quick mode: 2022)
 - Spatial: GroupKFold by township on the training period (new-neighbourhood generalisation)
@@ -72,7 +73,7 @@ fold (20,000 in quick mode), and ablation uses up to 60,000 training rows.
 `reports/metrics/split_summary.csv` records split counts, `train_sample_shares.csv` records
 original and sampled shares, and `benchmark_test.csv` records exact final fitting counts.
 
-## Robust loss and published-index offset
+## Robust loss and published-index offset (historical experiments)
 
 Absolute log loss is a LightGBM candidate. Two overlapping development folds ending at the 2020 and 2019 cutoffs reduced dollar MAE by $3,616 (4.35%) and $4,494 (5.83%) respectively in the matched 800-tree experiment. The full search includes that absolute-loss configuration. The ordinary January-June 2023 validation rule selects the setting. XGBoost, CatBoost and HistGradientBoosting each also get one absolute-loss candidate: in a second trial on the same two development folds, absolute loss beat squared loss on MAE and MdAPE in all eight half-year periods for all four boosters (`research_notes/kaggle_extra/`). [Development experiments](../reports/Development%20experiments.md)
 
@@ -85,11 +86,26 @@ model keeps nominal prices with time and market-history features. [Hybrid leader
 
 The benchmark above compares the prescribed models on one sampled fit with history frozen at June 30,
 2023. The app serves a separate hybrid fit: an equal-weight blend of tuned CatBoost, LightGBM and tuned
-XGBoost on all 396,105 eligible sales to June 2023 and 102 inputs. Its market history updates as of the
-valuation date with a 90-day availability lag. The blend was chosen on the 2022 and January–June 2023
-development folds, and its tuning used the 2022 fold only. Its 2024–25 MAE is $80,357 with history
-updating and $90,166 with history frozen at June 2023. The frozen figure is the one to compare with the
-benchmark table. [Blend study](../reports/hybrid_improvement.md)
+XGBoost on all 396,105 eligible sales to June 2023 and 102 inputs. The app updates market history as of
+the valuation date with an assumed 90-day availability lag. The blend was chosen on the 2022 and January–June 2023
+development folds, and its tuning used the 2022 fold only. Its primary 2024–25 MAE, with history frozen
+at June 2023, is $90,218. The rolling 90-day scenario scores $80,493. The
+[blend study](../reports/hybrid_improvement.md) is a historical record and quotes the earlier GPU fit
+($90,166 and $80,357).
+
+### Why the served inputs differ from the benchmark
+| Model | Original inputs | FRED macro | ACS |
+|---|---:|---|---|
+| Benchmark (13 models) | 137 | yes, lagged latest revisions | none in this snapshot |
+| Served blend | 102 | no | no |
+
+The served inventory starts from a candidate list that leaves out the whole macro group
+(`src/models/compact.py`), because only revised values are held and their availability on past sale
+dates cannot be shown. It also drops fields that are unavailable or redundant at serving time.
+On the January–June 2023 fold, removing macro inputs from the benchmark changed the MAE of Random
+Forest, HistGradientBoosting, XGBoost, LightGBM and CatBoost by between −$492 and +$295, so their
+comparison does not rest on those inputs. Ridge, Lasso and Gradient Boosting lose $1,600–2,200 without them
+(`reports/metrics/ablation.csv`).
 
 ## Data checks and correlated inputs
 

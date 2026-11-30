@@ -57,6 +57,8 @@ OPTIONAL_DETAILS = [
 
 
 MAP_STYLE = "carto-positron"
+# one colour per flag, so the histogram and the map agree
+FLAG_COLOURS = {"sold above model value": "#0d6cc4", "sold below model value": "#e07b39", "within expected range": "#8d8c85"}
 PLOT_CONFIG = {"displaylogo": False, "scrollZoom": False}
 
 
@@ -222,6 +224,10 @@ else:
     run = run_caption("compact", compact["run"]) if compact is not None else run_caption("benchmark", benchmark_run)
     coverage = read_table(compact["coverage_path"] if compact is not None else METRICS / "interval_coverage.csv")
 test_coverage = coverage.query("by == 'overall' and split == 'test'") if not coverage.empty else coverage
+# the primary hybrid result keeps history frozen, while the served estimate may use rolling history
+frozen_test = pd.DataFrame()
+if hybrid_run is not None and hybrid_run["history_mode"] == "rolling":
+    frozen_test = evaluation.loc[evaluation.period.eq("test") & evaluation.history.eq("fixed_June_2023")]
 flag_path = PREDICTIONS / ("compact_discrepancy_flags.parquet" if compact is not None else "discrepancy_flags.parquet")
 benchmark = read_table(METRICS / "benchmark_test.csv")
 compact_comparison = read_table(METRICS / "compact_comparison.csv") if compact is not None else pd.DataFrame()
@@ -352,7 +358,12 @@ if page == "Valuation":
                        scoring_report.query("model == @prod and split == 'test'") if not scoring_report.empty else scoring_report)
         if not test_coverage.empty:
             c.metric("Range coverage on test sales", f"{test_coverage['coverage'].iloc[0]:.1%}")
-        if not test_metric.empty:
+        if not test_metric.empty and not frozen_test.empty:
+            st.caption(f"Median absolute percentage error on 2024–25 test sales was "
+                       f"{frozen_test['MedAPE'].iloc[0]:.1%} with sale history frozen at June 2023 (primary result) and "
+                       f"{test_metric['MedAPE'].iloc[0]:.1%} with rolling history, which assumes sales are visible after "
+                       f"{lag} days. The range coverage shown is for rolling history.")
+        elif not test_metric.empty:
             st.caption(f"Median absolute percentage error on 2024–25 test sales was {test_metric['MedAPE'].iloc[0]:.1%}.")
         if iv is not None:
             st.caption("The range uses July–December 2023 calibration sales. See Methodology for measured "
@@ -429,14 +440,14 @@ if page == "Model comparison":
         lo_x, hi_x = p2.pred_usd.min(), p2.pred_usd.max()
         if iv is not None:
             fig.add_vrect(x0=iv[0], x1=iv[1], fillcolor="#cde2fb", opacity=.5, line_width=0, layer="below",
-                          annotation_text=f"{prod} range")
+                          annotation_text=f"{prod} range", annotation_position="top left", annotation_yshift=22)
             lo_x, hi_x = min(lo_x, iv[0]), max(hi_x, iv[1])
         pad = (hi_x - lo_x) * .1 or hi_x * .05
         fig.update_xaxes(tickprefix="$", range=[lo_x - pad, hi_x + pad * 3.5])
         fig.update_layout(height=46 * len(p2) + 90, margin=dict(t=30, b=24))
         chart(fig, width="stretch")
         st.caption("Percentages are relative to the selected model's estimate.")
-    st.subheader("Held-out test sales (2024–25)")
+    st.subheader("Test sales (2024–25)")
     if benchmark_error and benchmark.empty:
         st.info(benchmark_error)
     elif benchmark_error:
@@ -448,8 +459,13 @@ if page == "Model comparison":
         st.caption(f"{run_caption('compact', compact['run'])}. Training sample sizes can differ by run.")
     tables = [benchmark.assign(run="Earlier benchmark"), compact_comparison.assign(run="Earlier compact study")]
     if hybrid_run is not None:
+        served_label = "Selected hybrid"
+        if not frozen_test.empty:
+            tables.append(frozen_test.rename(columns={"period": "split", "features": "n_features"}).assign(
+                model=prod, run="Selected hybrid, frozen history (primary)"))
+            served_label = f"Selected hybrid, rolling {lag}-day scenario"
         tables.append(selection.rename(columns={"period": "split", "features": "n_features"}).assign(
-            model=prod, run="Selected hybrid"))
+            model=prod, run=served_label))
     t = pd.concat(tables, ignore_index=True)
     cols = ["model", "run", "MAE", "RMSE", "R2", "MedAPE", "within_10pct", "fit_rows", "n_features", "log_RMSE",
             "bottom10_MedAPE", "top5_MedAPE", "top1_MedAPE", "fit_s", "median_ratio", "COD", "PRD", "PRB"]
@@ -466,6 +482,33 @@ if page == "Model comparison":
                          "bottom10_MedAPE": "Cheapest 10% MedAPE", "top5_MedAPE": "Top 5% MedAPE",
                          "top1_MedAPE": "Top 1% MedAPE", "fit_s": "Fit time", "median_ratio": "Median ratio",
                      })
+        if not frozen_test.empty:
+            st.caption("Compare the benchmark with the frozen-history hybrid row: both use sale history only to "
+                       "June 2023. The hybrid also fits more sales. Earlier project versions had already examined 2024–25.")
+    v2 = ARTIFACTS / "valuation-v2"
+    if (v2 / "evaluation.csv").is_file() and (v2 / "predictions.parquet").is_file():
+        st.subheader("Assessment-enriched model (v2), past sales only")
+        st.caption("Adds official assessments, permits and violations matched to each parcel. It is scored on past "
+                   "sales and does not drive the live estimate above. Earlier project versions had already examined "
+                   "2024–25. Frozen history stops at June 2023 and is the primary result. Rolling history is a scenario "
+                   "that assumes sales become visible after 90 days, which is likely optimistic.")
+        scores = pd.read_csv(v2 / "evaluation.csv").query("period != 'calibration'")
+        scores = scores[["history", "period", "n", "MAE", "RMSE", "R2", "MedAPE", "within_10pct", "coverage"]]
+        st.dataframe(scores.style.format({"n": "{:,.0f}", "MAE": "${:,.0f}", "RMSE": "${:,.0f}", "R2": "{:.3f}",
+                                          "MedAPE": "{:.1%}", "within_10pct": "{:.1%}", "coverage": "{:.1%}"}),
+                     hide_index=True, width="stretch")
+        wanted = re.sub(r"[\s-]", "", st.text_input("Look up a 2023–26 sale by parcel PIN", max_chars=24,
+                                                    key="v2_pin"))
+        if wanted:
+            found = pd.read_parquet(v2 / "predictions.parquet", filters=[("pin", "==", wanted)])
+            if found.empty:
+                st.info("No scored sale has this 14-digit PIN.")
+            else:
+                st.dataframe(found[["sale_date", "history", "sale_price", "prediction", "lower", "upper"]]
+                             .sort_values(["sale_date", "history"])
+                             .style.format({"sale_date": "{:%b %d, %Y}", "sale_price": "${:,.0f}",
+                                            "prediction": "${:,.0f}", "lower": "${:,.0f}", "upper": "${:,.0f}"}),
+                             hide_index=True, width="stretch")
     eff = METRICS / "efficiency.csv"
     if not benchmark.empty and eff.exists():
         e = pd.read_csv(eff)
@@ -609,7 +652,8 @@ if page == "Comparable sales":
 
 if page == "Price gaps":
     st.subheader("Observed sale prices outside the model range")
-    st.caption(f"{prod} · {run} · 2024–25 holdout. A flag marks a sale outside the nominal {level} range. "
+    history_note = f" · rolling history ({lag}-day scenario)" if not frozen_test.empty else ""
+    st.caption(f"{prod} · {run} · 2024–25 test sales{history_note}. A flag marks a sale outside the nominal {level} range. "
                "Review the property record, transaction terms and local sales to investigate a gap.")
     if hybrid_run is not None:
         f = (sales.loc[sales.period.eq("test")].drop(columns="period")
@@ -637,7 +681,7 @@ if page == "Price gaps":
         else:
             labels = {"gap_pct": "Sale price relative to estimate", "flag": "Range flag",
                       "actual_usd": "Sale price (USD)", "pred_usd": "Estimated price (USD)"}
-            fig = px.histogram(g, x="gap_pct", color="flag", nbins=100, labels=labels)
+            fig = px.histogram(g, x="gap_pct", color="flag", nbins=100, labels=labels, color_discrete_map=FLAG_COLOURS)
             fig.update_xaxes(tickformat=".0%", hoverformat=".0%")
             fig.update_yaxes(title="Sales")
             fig.update_traces(hovertemplate="%{fullData.name}<br>Gap %{x}<br>%{y:,} sales<extra></extra>")
@@ -647,6 +691,7 @@ if page == "Price gaps":
             if len(gg):
                 gg = gg.sample(min(5000, len(gg)), random_state=0)
                 fig = px.scatter_map(gg, lat="lat", lon="lon", color="flag", labels=labels,
+                                     color_discrete_map=FLAG_COLOURS,
                                      hover_data={"actual_usd": ":$,.0f", "pred_usd": ":$,.0f", "gap_pct": ":.1%",
                                                  "lat": False, "lon": False},
                                      center=map_center(gg), zoom=9, height=460)
@@ -677,7 +722,8 @@ if page == "Analyses":
     if not figures:
         st.info("This analysis has no generated figures in the current workspace.")
     if (compact is not None or hybrid_run is not None) and sel in {"Intervals & flags", "Benchmark", "Explainability"}:
-        st.caption("These figures come from the earlier benchmark. See Price gaps and Methodology for the serving run.")
+        st.caption("Figures without v2 in the name come from the earlier benchmark. See Price gaps and Methodology "
+                   "for the serving run.")
     for fp in figures:
         st.image(str(fp), caption=fp.stem.split("_", 1)[-1].replace("_", " "), width="stretch")
 

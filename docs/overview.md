@@ -1,14 +1,19 @@
 # Project overview
 
 Predict the sale price of single-family and small multi-family homes from building
-characteristics, location, amenity access, recent local market activity and macro conditions,
-at the moment of sale. Also flag sales whose price differs sharply from the model's valuation.
+characteristics, location, amenity access and recent local market activity (the benchmark also uses
+macro series), at the moment of sale. Also flag sales whose price differs sharply from the model's valuation.
 
 The app's selected model is an equal-weight blend of tuned CatBoost, LightGBM and tuned XGBoost
-on 102 original inputs. It uses rolling sales history and its own calibrated range. On 2024–25
-sales it scores $80,357 MAE with history updating, or $90,166 with history frozen at June 2023.
-The tables below describe the broader benchmark pipeline.
+on 102 original inputs, none of them FRED macro or ACS series, with its own calibrated range.
+On 2024–25 sales the primary result, with sale history frozen at June 2023, is **$90,218 MAE**.
+The app instead updates history 90 days after each sale; that deployment scenario scores $80,493,
+and the 90 days is an [assumption that looks optimistic](leakage_audit.md#when-sales-become-visible).
+The tables below describe the broader benchmark pipeline (137 inputs).
 [Blend study and served bundle](../reports/hybrid_improvement.md) · [Earlier hybrid results](../reports/hybrid_results.md)
+
+A later experiment adds assessments, permits and violations; it helps only the rolling scenario
+([v2](valuation_v2.md)).
 
 ## Scope
 - **Sales:** county assessor recorded sales, 2015–2026, classes 202–212, 234, 278, 295

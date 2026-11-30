@@ -4,7 +4,7 @@
 - **Property details:** Assessor residential characteristics for the tax year of the sale.
 - **Location:** Assessor parcel universe (coordinates, township, neighbourhood, school district, flood/noise
   layers) and parcel proximity table (distances to transit, the lakefront, roads, etc.).
-- **Market context:** FRED – 30-year mortgage rate, regional Case-Shiller and FHFA house-price indices, county
+- **Market context (benchmark only, not the served blend):** FRED – 30-year mortgage rate, regional Case-Shiller and FHFA house-price indices, county
   unemployment and Fed funds. Observation lags approximate availability, using the latest revisions.
 
 ### Cleaning
@@ -33,13 +33,21 @@ and flagged. Screening can retain non-arm's-length transactions.
 The selected valuation blend gives equal weight to CatBoost, LightGBM and XGBoost. For the
 coursework result, sale-derived history freezes at June 2023. On 73,756 test sales in 2024-25,
 the frozen-history blend achieved **$90,218 MAE** and **16.10% median absolute percentage error**.
-The app uses rolling market history with a 90-day availability assumption. Its separate replay
-recorded **$80,493 MAE** and **13.42% median absolute percentage error**.
+The app uses rolling market history with a 90-day availability assumption. That deployment scenario
+recorded **$80,493 MAE** and **13.42% median absolute percentage error**. The county publishes no
+availability date and many sales appear later than 90 days, so treat it as optimistic.
 
 The matched coursework benchmark fits the same sampled training transactions for all 13 models.
 HistGradientBoosting led that comparison at **$94,617 MAE**. The final blend fits a larger
 sample. The evaluated dataset and the separately verified cleanup rebuild are documented
 in the final report.
+
+### Assessment-enriched experiment (v2)
+v2 adds two-year-old assessments, building permits, violations, nearby sales and neural networks. On
+2024-25 it scores **$76,896 MAE** against $80,493 in the rolling 90-day scenario, and **$90,600**
+against $90,218 with frozen history. It did not improve the primary result, so it does not drive the
+live estimate. It partly builds on the county's own valuation. Its figures carry v2 in their names
+under Analyses.
 
 ### Benchmark diagnostics
 PPE10 is the share of predictions within 10% of the sale price. Ratio diagnostics use predicted

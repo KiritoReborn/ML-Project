@@ -7,7 +7,7 @@ timestamp. The checks below constrain recorded dates and tax years. Actual avail
 | Feature group | Examples | Decision | Reason / safeguard |
 |---|---|---|---|
 | Sale price & anything derived from it | `sale_price`, price per sqft of *this* sale | **Excluded** | This is the target or reconstructs it directly. |
-| Assessed / market values (Assessor) | `Assessed Values` dataset, Board of Review values | **Excluded** (never downloaded) | Assessments are set by models trained on these same sales, often after the sale → target proxy. |
+| Assessed values (Assessor) | `Assessed Values` dataset, Board of Review values | **Excluded from the benchmark and hybrid-v1.** Used by the v2 model with a two-year lag (see below) | An assessment for the sale year or the year before can be set after the sale or draw on it, which makes it a target proxy. |
 | Buyer / seller names, mortgage, transfer tax, deed doc number | `buyer_name`, `doc_no` | **Excluded** | Recorded at/after closing; privacy; transfer tax is a function of price. |
 | Deed type / sale-validity flags | `deed_type`, `sale_filter_*` | **Used for filtering only**, not as model inputs | Describe the transaction, not the property; `flag_distressed` used only in error analysis. |
 | Building characteristics | sqft, year built, rooms, baths, garage, basement, construction | **Included** | Assessor tax-year record for the sale year, falling back to year−1. Within-year corrections can arrive later. |
@@ -23,6 +23,37 @@ timestamp. The checks below constrain recorded dates and tax years. Actual avail
 | Census ACS 5-year (optional) | tract income, owner share, poverty, education | **Included if available** | Uses the sale year minus two. Release dates and tract-vintage compatibility remain unverified. |
 | Encoding of high-cardinality areas | neighbourhood code | **Frequency encoding** | Frequencies use fitting rows. Market statistics are constructed separately with the recorded-date cutoffs above. |
 | Preprocessing (imputation, scaling, PCA, encoders) | — | **Fit on fitting rows only** | Implemented inside sklearn `Pipeline`. Final fit uses sampled 2015–22 and January–June 2023. |
+
+## Assessment-enriched model (v2)
+
+Code: `src/features/enrich.py`. Frozen-history runs apply the June 2023 freeze to every source below.
+
+| Feature group | Decision | Safeguard | What it does not rule out |
+|---|---|---|---|
+| Board-certified assessed value | **Included** (`av_strict`, `av2_strict`) | Tax year = sale year − 2. Compared with recently sold neighbours on the same tax year. | The portal holds the latest version of each year's value, so later corrections can enter. The Assessor's own models are fitted on earlier sales, so v2 partly builds on the county's valuation. |
+| Mailed assessed value, sale year − 1 | **Excluded from the headline v2 blend** (`av_recent`, `av2_recent`) | Tried and reported separately in `reports/metrics/v2_dev_members_recent.csv` | It can be mailed after an early-year sale. |
+| Earlier sales on the block and nearby | **Included** | A sale counts 90 days after its recorded date; the parcel's own sales are removed from block and nearest-neighbour medians. | Recording and publication delays longer than 90 days. |
+| Chicago permits and violations | **Included** | Available 90 days after the issue or inspection date. | Back-filled or edited records. Chicago only. |
+| Cook County permits | **Included for suburban parcels** | Issue date plus 90 days; used from July 2020, when usable coverage starts. | Municipal reporting is uneven and can arrive late. |
+| Prior deed type and distress flag | **Included for earlier sales only** | Read from sales already available at the valuation date, never from the sale being valued. | — |
+
+## When sales become visible
+
+The assignment asks that every input be available at prediction time. The county's Parcel Sales table
+has no publication date, and its description says many records appear months after recording
+([dataset page](https://datacatalog.cookcountyil.gov/d/wvhk-k5uv)). The only stamp is the portal's
+row-creation time, which starts in 2025, so availability for 2015–23 sales cannot be recovered.
+
+For sales dated November 2025 to April 2026 (33,950 rows, checked 2026-11-30), the share whose current
+row existed within 90 days of the sale was **57%**; within 180 days 87%; within 270 days 97%
+(`python -m src.analysis.publication_lag`, monthly table in `reports/metrics/sales_publication_lag.csv`).
+Earlier months in the table mostly reflect the portal's first load, so they are not used here.
+A reloaded row gets a new stamp, so true first publication can be earlier. Even so, 90 days is not a
+verified delay. Consequences:
+
+- **Frozen history is the primary result.** It uses training-period sales only.
+- Rolling results (the app's valuations and v2's rolling rows) are a scenario that assumes 90 days.
+- The benchmark's sale-date history rule has the same gap. Its scores are a retrospective backtest.
 
 ## Remaining limitations
 
