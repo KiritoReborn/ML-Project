@@ -25,7 +25,9 @@ inputs, fitted on 396,105 sales to June 2023. On 73,756 sales from 2024–25:
   [later than 90 days](docs/leakage_audit.md#when-sales-become-visible).
 - Earlier versions of the project had already reported on 2024–25, so it is not a fresh holdout.
 - The frozen replay reuses the rolling-history price range. A separate frozen-history calibration on
-  July–December 2023 gives 85.94% coverage.
+  July–December 2023 gives 85.94% coverage
+  ([how it was measured](docs/topic7_rubric_review.md#point-recalibration-and-uncertainty); its
+  per-sale output is not committed).
 - On 2026 sales (to 14 September) MAE is $116,861 frozen and $92,831 rolling.
 
 For the viva, Section 8 of the PDF compares both history policies on the same sales.
