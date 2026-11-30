@@ -1,5 +1,12 @@
 # Cleaning funnel
 
+> This funnel is from the verified cleanup rebuild (547,810 joined sales; 504,953 modelling sales
+> from 2015). The reported models, the EDA summary and the app use the archived snapshot (548,274
+> joined sales; 505,335 modelling sales), which predates the nominal-transfer filter. The two
+> differ by the 464 county-flagged $10,000 transfers. Price-tail flag counts here cover 2014–2026
+> and differ from those in the EDA summary, which counts the 2015–2026 modelling rows of the
+> archived snapshot. See [outlier preprocessing](outlier_preprocessing.md).
+
 | Step | Rows remaining |
 |---|---|
 | Residential-class sales downloaded (2014-2026) | 714,659 |

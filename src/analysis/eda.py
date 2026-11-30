@@ -225,7 +225,7 @@ def main() -> None:
     pins_train = set(df.loc[df.split == "train", "pin"])
     for s in ["val", "test"]:
         sub = df[df.split == s]
-        note(f"- Repeat sales: {sub.pin.isin(pins_train).mean():.1%} of {s} sales are PINs also sold in training "
+        note(f"- Repeat sales: {sub.pin.isin(pins_train).mean():.1%} of {s} sales are PINs also sold in training (2015–22) "
              f"(handled by time-ordering: only earlier sales feed `prev_logp`; no row appears in two splits)")
 
     # spatial autocorrelation
